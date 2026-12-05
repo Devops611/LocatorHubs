@@ -3,6 +3,11 @@ import React,{useState} from 'react';
 const qatarTime=new Intl.DateTimeFormat('en-GB',{
   dateStyle:'medium',timeStyle:'medium',timeZone:'Asia/Qatar'
 });
+const locationErrors={
+  1:'Location permission was denied. Allow location for this site or app, then retry.',
+  2:'Your device could not determine its location. Turn on device location and try again.',
+  3:'Getting your location timed out. Try again with a clearer signal.'
+};
 
 function Reading({reading}){
   return <p>{reading.latitude.toFixed(5)}, {reading.longitude.toFixed(5)}
@@ -31,7 +36,7 @@ export default function GpsCheckIn({api,run,refresh,busy,latest}){
       });
       setReading(false);
     },error=>{
-      setMessage(error.code===1?'Location permission was denied.':'Could not read your location. Try again.');
+      setMessage(locationErrors[error.code]||'Could not read your location. Try again.');
       setReading(false);
     },{enableHighAccuracy:true,timeout:15000,maximumAge:0});
   }
@@ -39,15 +44,20 @@ export default function GpsCheckIn({api,run,refresh,busy,latest}){
     <p>Review one location reading and share it with your organization’s managers.</p>
     {latest&&<div className="my-3"><strong>Last shared check-in</strong><Reading reading={latest}/></div>}
     {message&&<p role="status">{message}</p>}
-    {sample?<div className="mt-3"><Reading reading={sample}/>
+    {sample?<div className="mt-3"><strong>Preview · not shared yet</strong><Reading reading={sample}/>
       <div className="flex flex-wrap gap-2 mt-2">
         <button disabled={busy} onClick={()=>run(async()=>{
+          if(Date.now()-Date.parse(sample.captured_at)>5*60000){
+            setSample(null);
+            setMessage('This reading expired. Get a fresh location and share it again.');
+            return;
+          }
           await api('check-ins',sample);
           setSample(null);
           setMessage('GPS check-in shared.');
           await refresh();
         })}>Share GPS check-in</button>
-        <button disabled={busy} onClick={()=>setSample(null)}>Discard reading</button>
+        <button disabled={busy} onClick={()=>{setSample(null);setMessage('Reading discarded.')}}>Discard reading</button>
       </div>
     </div>:<button disabled={busy||reading} className="mt-3" onClick={capture}>{reading?'Reading location…':'Get current location'}</button>}
   </section>;

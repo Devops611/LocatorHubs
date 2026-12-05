@@ -1,0 +1,53 @@
+# AnyDoor Qatar — Cloud ও Android আর্কিটেকচার যাচাই
+
+৬ ডিসেম্বর ২০২৬। আপনার দেওয়া Cloud SaaS ও Android subgraph-এর সঙ্গে workspace-এর source code মিলিয়ে দেখা হয়েছে। VPS-এ Map view-এর বিল্ড পৌঁছানো আগে যাচাই হয়েছিল। GPS রিলিজ ব্যবহারকারী পুল ও রিবিল্ড করার কথা জানিয়েছেন। VPS Manager সেশনে নির্দিষ্ট GPS রেকর্ড মিলিয়ে দেখা এখনও বাকি।
+
+## Cloud SaaS
+
+| ডায়াগ্রামের অংশ | বর্তমান বাস্তবায়ন | ফাঁক ও পরবর্তী কাজ |
+|---|---|---|
+| React 19 ও Tailwind Admin Portal | Super Admin, Manager এবং Operator-এর ভূমিকাভিত্তিক পোর্টাল, Map view, প্ল্যান, লাইসেন্স, রুট, শিফট, ডিভাইস ও GPS check-in | গ্রাহক আমন্ত্রণ, অ্যাকাউন্ট পুনরুদ্ধার এবং স্বয়ংক্রিয় বিলিং ভবিষ্যতের কাজ |
+| FastAPI, TLS 1.3, cert pinning | FastAPI REST এবং Caddy HTTPS। VPS পরীক্ষা SSH টানেল দিয়ে চলছে। Android WebView ডিভাইসের trust store বা লোকাল স্টেজিং CA ব্যবহার করে | পাবলিক HTTPS, Android trust ও certificate renewal যাচাই বাকি। অ্যাপে certificate pinning নেই। প্রয়োজনে আলাদা pin rotation ও recovery পরিকল্পনা দরকার |
+| PostgreSQL 16 | প্রতিষ্ঠান, সদস্য, Paid plan, লাইসেন্স, ডিভাইস, শিফট, রুট, বিরতি, অডিট ও সর্বশেষ GPS check-in। ডিভাইসের Last contact এখানে লেখা হয় | নিয়ন্ত্রিত schema migration ও VPS-এর বাইরের ব্যাকআপ থেকে পুনরুদ্ধার যাচাই বাকি |
+| Redis | লগইন সেশন, লগইনের প্রচেষ্টার সীমা ও health check | OTP নেই। Heartbeat timestamp PostgreSQL-এ এবং কার্যকর শিফট WebView/React-এ হিসাব হয়। প্রয়োজন প্রমাণিত হলে Redis-এ মেয়াদযুক্ত cache রাখা যাবে |
+| Qatar Maps ও geocoding | OpenStreetMap রাস্তার টাইল, অফলাইন GeoNames Doha/Qatar directory এবং সংরক্ষিত waypoint। FastAPI পুরো পথ স্থানীয় Qatar polygon দিয়ে যাচাই করে | Google বা live geocoding নেই। বাংলা/ইংরেজি UI থেকে আলাদা করে ইংরেজি ও আরবি জায়গার নাম, POI ও দেশ-সীমিত ফলাফল প্রকৃত ডেটা দিয়ে যাচাই করতে হবে। সংরক্ষিত waypoint সরল রেখায় যুক্ত হয় |
+
+## Android ক্লায়েন্ট
+
+| ডায়াগ্রামের অংশ | বর্তমান বাস্তবায়ন | ফাঁক ও পরবর্তী কাজ |
+|---|---|---|
+| WebView | `OperatorActivity.java` নির্ধারিত HTTPS পোর্টাল খোলে এবং foreground GPS permission অনুমোদনের ফ্লো চালায় | প্রকাশযোগ্য APK, signing ও বাস্তব Android ডিভাইসে পরীক্ষা |
+| Map UI | একই React Map view ও WGS-84 route preview। শিফট চালু থাকলে আলাদা simulation marker চলে | একই শিফটে Android ও Chrome-এর marker অবস্থান ও সময়ের তুলনা শেষ করা |
+| JavaScript bridge | Portal সরাসরি same-origin HTTPS API ব্যবহার করে। Android host location prompt পরিচালনা করে | বর্তমান প্রবাহে সাধারণ JS bridge দরকার নেই। নেটিভ সুবিধা যুক্ত হলে কেবল সেই নির্দিষ্ট অপারেশনের জন্য API পরিকল্পনা |
+| Auth manager ও Keystore | পোর্টালের session cookie, একবার ব্যবহারযোগ্য pairing code এবং scoped device cookie | Android Keystore-এ অ্যাপ-নির্দিষ্ট device key ও secure enrollment protocol এখনও নেই |
+| Hardware fingerprint | লাইসেন্সের device limit এবং আলাদা device credential আছে | স্থায়ী hardware identifier সংগ্রহ ছাড়াই Android Keystore key pair দিয়ে অতিরিক্ত device binding যাচাই করার প্রস্তাব |
+| Heartbeat ও sync worker | অ্যাপ খোলা থাকলে প্রায় প্রতি ১৫ সেকেন্ডে heartbeat। লাইসেন্স পরীক্ষা করে PostgreSQL-এ Last contact আপডেট হয়। Operator পোর্টাল প্রায় প্রতি ৫ সেকেন্ডে assignment refresh করে | Native background WorkManager ও dedicated device schedule API নেই। প্রথমে foreground Wi-Fi ও Qatar SIM পরীক্ষা। Background দরকার হলে আলাদা lifecycle, retry এবং offline acceptance test |
+| Schedule engine | React server time থেকে কাতারের শিফট, রাত পেরোনো সময়, Pause এবং লাইসেন্সের মেয়াদ হিসাব করে। অনুমোদনের তথ্য পুরোনো হলে simulation থামে | Native Java engine নেই। একই সিদ্ধান্ত ওয়েব ও Android-এ রাখতে কার্যকর entitlement ও shift window-এর সার্ভার চুক্তি আগে নির্ধারণ করতে হবে |
+| Geocoder ও GeoMath | বাংলা UI-নিরপেক্ষ GeoNames lookup ওয়েবে। মানচিত্রে WGS-84, API-তে boundary যাচাই | Native Geocoder/GeoMath নেই। live lookup যোগ হলে server-side country filter ও polygon নিয়ম পুনর্ব্যবহার করা হবে |
+
+## বর্তমান ডেটা প্রবাহ
+
+```mermaid
+flowchart LR
+    Manager[Manager portal] -->|লাইসেন্স, রুট ও শিফট| API[FastAPI]
+    Operator[Operator WebView] -->|লগইন ও অ্যাসাইনমেন্ট| API
+    Operator -->|ফোন heartbeat| API
+    Operator -->|সম্মতিতে একবার GPS check-in| API
+    API -->|স্থায়ী রেকর্ড ও Last contact| DB[(PostgreSQL)]
+    API -->|সেশন ও লগইন সীমা| Cache[(Redis)]
+    Manager -->|সর্বশেষ check-in দেখেন| API
+```
+
+GPS check-in কেবল Operator-এর স্পষ্ট Share অ্যাকশনের পর সেভ হয়। Heartbeat দিয়ে ডিভাইসের যোগাযোগের সময় জানা যায়। Simulation marker অ্যাসাইনমেন্ট ধরে গণনা করা হয়।
+
+## বাস্তবায়নের ক্রম
+
+| অগ্রাধিকার | কাজ | গ্রহণযোগ্যতার পরীক্ষা |
+|---|---|---|
+| P0 | VPS-এর বর্তমান end-to-end যাচাই | একই প্রতিষ্ঠানে প্ল্যান থেকে রুট ও শিফট বরাদ্দ। Operator শিফটে marker চলতে দেখে Pause করেন। আলাদা GPS check-in পাঠালে Manager একই স্থানাঙ্ক, accuracy ও দুই timestamp দেখেন |
+| P0 | পাবলিক HTTPS ও প্রকৃত ফোন | একবার pairing করে Wi-Fi ও Qatar SIM-এ একই device row-এর Last contact এগোয়। লাইসেন্স revoke হলে পরের heartbeat প্রত্যাখ্যাত হয় |
+| P1 | Device identity ও lifecycle | Keystore key pair দিয়ে enrollment, session/credential expiry, পুনঃনিবন্ধন ও প্রত্যাহার যাচাই। Background sync যোগ করার আগে foreground/offline আচরণ নির্ধারণ |
+| P1 | শিফট API ও একক সময়ের নিয়ম | রাত পেরোনো শিফট, ব্যক্তিগত বনাম দলীয় অগ্রাধিকার, Pause, মেয়াদ ও stale data-এর জন্য ওয়েব ও Android-এ একই ফল |
+| P2 | Geocoding, OTP ও বিপণন প্রবাহ | ইংরেজি ও আরবি query কাতারের ফল দেয়। OTP যোগ হলে expiry ও replay পরীক্ষা। বিলিং যোগ হলে একই webhook থেকে একবারই entitlement পরিবর্তন |
+
+লোকাল স্টেজিংয়ে Operator Resume এবং GPS preview/share অবস্থার উন্নয়ন পরীক্ষা হয়েছে। VPS ও বাস্তব ফোনের গ্রহণযোগ্যতার পরীক্ষা খোলা আছে। বিস্তারিত [PRODUCT-TODO.md](PRODUCT-TODO.md)।

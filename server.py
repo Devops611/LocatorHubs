@@ -94,7 +94,9 @@ def manager(user=Depends(signed_in)):
 
 
 @app.post("/api/shifts/{shift_id}/pause")
-def pause_shift(shift_id:int,user=Depends(signed_in)):
+@app.post("/api/shifts/{shift_id}/resume")
+def change_shift_pause(shift_id:int,req:Request,user=Depends(signed_in)):
+    action=req.url.path.rsplit("/",1)[-1]
     if user["role"] != "operator":
         raise HTTPException(403,"Operator access required")
     with connect() as db:
@@ -103,8 +105,22 @@ def pause_shift(shift_id:int,user=Depends(signed_in)):
             raise HTTPException(404,"Shift not found")
         if assignment["locked"]:
             raise HTTPException(403,"Manager locked this assignment")
-        db.execute("INSERT INTO shift_pauses(shift,member,until_time) VALUES(%s,%s,now()+interval '30 minutes') ON CONFLICT(shift,member) DO UPDATE SET until_time=excluded.until_time",(shift_id,user["id"]))
-        db.execute("INSERT INTO audit(org,actor,action,shift) VALUES(%s,%s,%s,%s)",(user["org"],user["id"],"Paused own assignment for 30 minutes",shift_id))
+        if action=="pause":
+            db.execute("""INSERT INTO shift_pauses(shift,member,until_time)
+                VALUES(%s,%s,now()+interval '30 minutes')
+                ON CONFLICT(shift,member) DO UPDATE SET until_time=excluded.until_time""",
+                (shift_id,user["id"]))
+            event="Paused own assignment for 30 minutes"
+        else:
+            # Leave the shortened pause as the shared route playback epoch.
+            resumed=db.execute("""UPDATE shift_pauses SET until_time=now()
+                WHERE shift=%s AND member=%s AND until_time>now() RETURNING shift""",
+                (shift_id,user["id"])).fetchone()
+            if not resumed:
+                return {"ok":True}
+            event="Resumed own assignment"
+        db.execute("INSERT INTO audit(org,actor,action,shift) VALUES(%s,%s,%s,%s)",
+                   (user["org"],user["id"],event,shift_id))
     return {"ok":True}
 
 
