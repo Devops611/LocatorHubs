@@ -1,3 +1,4 @@
+import MapView from './MapView.jsx';
 import PortalShell,{usePortalPage} from './PortalShell.jsx';
 import PhoneConnect from './PhoneConnect.jsx';
 import OperatorPlayback from './OperatorPlayback.jsx';
@@ -77,6 +78,7 @@ function App(){
       <Fleet key={board.organization} {...{board,api,run,refresh,busy,page}}/>
       <div hidden={page!=="activity"}><h1>Activity</h1><section><h2>Recent changes</h2>{board.audit.length?board.audit.map((a,i)=><article key={i}>{a.email} · {a.action} {a.shift && "#"+a.shift} · {new Date(a.happened).toLocaleString('en-GB',{timeZone:'Asia/Qatar'})}</article>):'No changes yet'}</section></div>
     </>}
+    {page==="map"&&<MapView key={board.organization||board.email} routes={board.role==="operator"?board.routes:board.presets} operator={board.role==="operator"}/>}
   </PortalShell>;
 }
 createRoot(document.getElementById('root')).render(<App/>);

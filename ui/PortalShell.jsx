@@ -1,10 +1,10 @@
 import React,{useEffect,useRef,useState} from 'react';
 
 const managerPages=[
-  ['schedule','Schedule'],['overview','Overview'],['routes','Places and routes'],
+  ['schedule','Schedule'],['overview','Overview'],['map','Map view'],['routes','Places and routes'],
   ['licenses','Plans and licenses'],['devices','Devices'],['activity','Activity']
 ];
-const operatorPages=[['assignments','My assignments'],['profile','Profile']];
+const operatorPages=[['assignments','My assignments'],['map','Map view'],['profile','Profile']];
 const roles={super_admin:'Super Admin',manager:'Manager',operator:'Operator'};
 
 export function usePortalPage(role){
