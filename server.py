@@ -1,5 +1,5 @@
 from contextlib import asynccontextmanager
-from datetime import time
+from datetime import datetime, time, timedelta, timezone
 from getpass import getpass
 from hashlib import sha256
 import os
@@ -17,7 +17,7 @@ from argon2 import PasswordHasher
 from argon2.exceptions import VerifyMismatchError
 from fastapi import FastAPI, Depends, HTTPException, Request, Response
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel, Field
+from pydantic import AwareDatetime, BaseModel, Field
 
 cache = Redis(host="cache", decode_responses=True, socket_timeout=3, socket_connect_timeout=2, health_check_interval=30, retry=Retry(NoBackoff(), 0))
 hasher = PasswordHasher()
@@ -144,6 +144,32 @@ def health():
     return {"status":"ready"}
 
 
+class GpsCheckIn(BaseModel):
+    latitude: float = Field(ge=-90, le=90)
+    longitude: float = Field(ge=-180, le=180)
+    accuracy_m: float = Field(ge=0, le=100000)
+    captured_at: AwareDatetime
+
+
+@app.post("/api/check-ins", status_code=201)
+def check_in(data: GpsCheckIn, user=Depends(signed_in)):
+    if user["role"] != "operator":
+        raise HTTPException(403, "Operator access required")
+    age = datetime.now(timezone.utc) - data.captured_at
+    if not timedelta(seconds=-60) <= age <= timedelta(minutes=5):
+        raise HTTPException(422, "Take a new location reading and try again")
+    with connect() as db:
+        row = db.execute("""INSERT INTO gps_checkins(org,member,latitude,longitude,accuracy_m,captured_at)
+            VALUES(%s,%s,%s,%s,%s,%s)
+            ON CONFLICT(org,member) DO UPDATE SET latitude=excluded.latitude,longitude=excluded.longitude,
+                accuracy_m=excluded.accuracy_m,captured_at=excluded.captured_at,received_at=now()
+            WHERE gps_checkins.captured_at < excluded.captured_at RETURNING received_at""",
+            (user["org"],user["id"],data.latitude,data.longitude,data.accuracy_m,data.captured_at)).fetchone()
+        if not row:
+            raise HTTPException(409, "A newer check-in already exists")
+    return row
+
+
 @app.get("/api/board")
 def board(user=Depends(signed_in)):
     with connect() as db:
@@ -168,7 +194,9 @@ def board(user=Depends(signed_in)):
                 routes = db.execute("""SELECT r.id,r.name,r.points FROM presets r WHERE r.org=%s
                     AND EXISTS(SELECT 1 FROM shifts s WHERE s.org=r.org AND s.preset=r.id
                     AND (s.member=%s OR s.member IS NULL))""",(user["org"],user["id"])).fetchall()
-            return {"role":"operator","shifts":shifts,"routes":routes,**entitlement,**profile}
+            last_checkin = db.execute("""SELECT latitude,longitude,accuracy_m,captured_at,received_at
+                FROM gps_checkins WHERE org=%s AND member=%s""",(user["org"],user["id"])).fetchone()
+            return {"role":"operator","shifts":shifts,"routes":routes,"last_checkin":last_checkin,**entitlement,**profile}
         def rows(sql):
             return db.execute(sql, (user["org"],)).fetchall()
         return {**profile, "paid_plan": db.execute("SELECT seats,devices_per_member,expires FROM paid_plans WHERE org=%s",(user["org"],)).fetchone(), "role": user["role"], "organization": user["org"], "organizations": db.execute("SELECT id,name FROM organizations ORDER BY name").fetchall() if user["role"]=="super_admin" else [], "members": rows("SELECT id,email FROM members WHERE org=%s ORDER BY email"),
@@ -176,6 +204,9 @@ def board(user=Depends(signed_in)):
                 "licenses": rows("SELECT * FROM licenses WHERE org=%s ORDER BY id DESC"),
                 "devices": rows("SELECT d.id,d.name,d.seen,l.name AS license FROM devices d JOIN licenses l ON l.id=d.license WHERE l.org=%s ORDER BY d.id"),
                 "shifts": rows("SELECT * FROM shifts WHERE org=%s ORDER BY starts,id"),
+                "check_ins": rows("""SELECT c.member,m.email,c.latitude,c.longitude,c.accuracy_m,c.captured_at,c.received_at
+                    FROM gps_checkins c JOIN members m ON m.org=c.org AND m.id=c.member
+                    WHERE c.org=%s ORDER BY c.received_at DESC"""),
                 "audit": rows("SELECT a.action,a.shift,a.happened,m.email FROM audit a JOIN members m ON m.id=a.actor WHERE a.org=%s ORDER BY a.id DESC LIMIT 50")}
 
 

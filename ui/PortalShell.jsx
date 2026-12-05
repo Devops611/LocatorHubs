@@ -2,7 +2,7 @@ import React,{useEffect,useRef,useState} from 'react';
 
 const managerPages=[
   ['schedule','Schedule'],['overview','Overview'],['map','Map view'],['routes','Places and routes'],
-  ['licenses','Plans and licenses'],['devices','Devices'],['activity','Activity']
+  ['licenses','Plans and licenses'],['devices','Devices'],['check-ins','GPS check-ins'],['activity','Activity']
 ];
 const operatorPages=[['assignments','My assignments'],['map','Map view'],['profile','Profile']];
 const roles={super_admin:'Super Admin',manager:'Manager',operator:'Operator'};

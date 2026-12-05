@@ -28,3 +28,15 @@ CREATE TABLE IF NOT EXISTS phone_pairings (
     name text NOT NULL,
     expires timestamptz NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS gps_checkins (
+    org bigint NOT NULL,
+    member bigint NOT NULL,
+    latitude double precision NOT NULL CHECK(latitude BETWEEN -90 AND 90),
+    longitude double precision NOT NULL CHECK(longitude BETWEEN -180 AND 180),
+    accuracy_m double precision NOT NULL CHECK(accuracy_m BETWEEN 0 AND 100000),
+    captured_at timestamptz NOT NULL,
+    received_at timestamptz NOT NULL DEFAULT now(),
+    PRIMARY KEY(org,member),
+    FOREIGN KEY(org,member) REFERENCES members(org,id) ON DELETE CASCADE
+);

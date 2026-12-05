@@ -1,3 +1,4 @@
+import GpsCheckIn,{TeamCheckIns} from './GpsCheckIn.jsx';
 import MapView from './MapView.jsx';
 import PortalShell,{usePortalPage} from './PortalShell.jsx';
 import PhoneConnect from './PhoneConnect.jsx';
@@ -64,7 +65,7 @@ function App(){
   const alert=error&&<p role="alert" className="portal-alert">{error}</p>;
   if(!board)return <main className="login-layout"><div className="login-brand"><span className="brand-mark">A</span> AnyDoor Qatar</div><h1>Portal sign-in</h1>{alert}<form onSubmit={login} className="grid gap-4 max-w-md"><label>Email<input type="email" name="email" autoComplete="username" required/></label><label>Password<input type="password" name="password" autoComplete="current-password" required/></label><button disabled={busy}>Sign in</button></form></main>;
   return <PortalShell {...{board,busy,page,pages,selectOrganization,logout}}>{alert}
-    {board.role==="operator"?<div hidden={page!=="assignments"}><h1>My assignments</h1>{navigator.userAgent.includes("AnyDoorOperator/")&&<PhoneConnect {...{api,busy,run}}/>}<OperatorPlayback board={board} suspended={busy}/>{board.shifts.map(s=><article key={s.id}><h2>{s.name}</h2><p>{s.days.map(d=>weekdays[d-1]).join(", ")} · {s.starts}–{s.ends} (Qatar)</p>{s.paused_until&&<p>Pause ends {new Date(s.paused_until).toLocaleTimeString("en-GB",{timeZone:"Asia/Qatar"})} Qatar time</p>}<button disabled={busy||s.locked} onClick={()=>run(async()=>{await api("shifts/"+s.id+"/pause",{});await refresh()})}>{s.locked?"Locked by manager":"Pause for 30 minutes"}</button></article>)}</div>:<>
+    {board.role==="operator"?<div hidden={page!=="assignments"}><h1>My assignments</h1><GpsCheckIn {...{api,run,refresh,busy}} latest={board.last_checkin}/>{navigator.userAgent.includes("AnyDoorOperator/")&&<PhoneConnect {...{api,busy,run}}/>}<OperatorPlayback board={board} suspended={busy}/>{board.shifts.map(s=><article key={s.id}><h2>{s.name}</h2><p>{s.days.map(d=>weekdays[d-1]).join(", ")} · {s.starts}–{s.ends} (Qatar)</p>{s.paused_until&&<p>Pause ends {new Date(s.paused_until).toLocaleTimeString("en-GB",{timeZone:"Asia/Qatar"})} Qatar time</p>}<button disabled={busy||s.locked} onClick={()=>run(async()=>{await api("shifts/"+s.id+"/pause",{});await refresh()})}>{s.locked?"Locked by manager":"Pause for 30 minutes"}</button></article>)}</div>:<>
       <div hidden={page!=="schedule"}><p>Team operations · Asia/Qatar (UTC+3)</p><h1>Weekly schedule</h1>
   <section className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">{weekdays.map((day,i)=>{
     const entries=board.shifts.flatMap(s=>{
@@ -78,6 +79,7 @@ function App(){
       <Fleet key={board.organization} {...{board,api,run,refresh,busy,page}}/>
       <div hidden={page!=="activity"}><h1>Activity</h1><section><h2>Recent changes</h2>{board.audit.length?board.audit.map((a,i)=><article key={i}>{a.email} · {a.action} {a.shift && "#"+a.shift} · {new Date(a.happened).toLocaleString('en-GB',{timeZone:'Asia/Qatar'})}</article>):'No changes yet'}</section></div>
     </>}
+    {page==="check-ins"&&<TeamCheckIns checkIns={board.check_ins} refresh={()=>run(refresh)} busy={busy}/>}
     {page==="map"&&<MapView key={board.organization||board.email} routes={board.role==="operator"?board.routes:board.presets} operator={board.role==="operator"}/>}
   </PortalShell>;
 }
