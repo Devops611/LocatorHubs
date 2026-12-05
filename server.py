@@ -147,6 +147,9 @@ def health():
 @app.get("/api/board")
 def board(user=Depends(signed_in)):
     with connect() as db:
+        profile = {"email": user["email"], "organization_name": db.execute(
+            "SELECT name FROM organizations WHERE id=%s", (user["org"],)
+        ).fetchone()["name"]}
         if user["role"] == "operator":
             scope = (user["id"],user["org"],user["id"])
             shifts = db.execute("""SELECT s.id,s.name,s.locked,s.days,s.starts,s.ends,s.member,s.preset,
@@ -165,10 +168,10 @@ def board(user=Depends(signed_in)):
                 routes = db.execute("""SELECT r.id,r.name,r.points FROM presets r WHERE r.org=%s
                     AND EXISTS(SELECT 1 FROM shifts s WHERE s.org=r.org AND s.preset=r.id
                     AND (s.member=%s OR s.member IS NULL))""",(user["org"],user["id"])).fetchall()
-            return {"role":"operator","shifts":shifts,"routes":routes,**entitlement}
+            return {"role":"operator","shifts":shifts,"routes":routes,**entitlement,**profile}
         def rows(sql):
             return db.execute(sql, (user["org"],)).fetchall()
-        return {"paid_plan": db.execute("SELECT seats,devices_per_member,expires FROM paid_plans WHERE org=%s",(user["org"],)).fetchone(), "role": user["role"], "organization": user["org"], "organizations": db.execute("SELECT id,name FROM organizations ORDER BY name").fetchall() if user["role"]=="super_admin" else [], "members": rows("SELECT id,email FROM members WHERE org=%s ORDER BY email"),
+        return {**profile, "paid_plan": db.execute("SELECT seats,devices_per_member,expires FROM paid_plans WHERE org=%s",(user["org"],)).fetchone(), "role": user["role"], "organization": user["org"], "organizations": db.execute("SELECT id,name FROM organizations ORDER BY name").fetchall() if user["role"]=="super_admin" else [], "members": rows("SELECT id,email FROM members WHERE org=%s ORDER BY email"),
                 "presets": rows("SELECT id,name,points FROM presets WHERE org=%s ORDER BY name"),
                 "licenses": rows("SELECT * FROM licenses WHERE org=%s ORDER BY id DESC"),
                 "devices": rows("SELECT d.id,d.name,d.seen,l.name AS license FROM devices d JOIN licenses l ON l.id=d.license WHERE l.org=%s ORDER BY d.id"),
