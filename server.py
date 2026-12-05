@@ -16,6 +16,7 @@ from fastapi.responses import JSONResponse
 from argon2 import PasswordHasher
 from argon2.exceptions import VerifyMismatchError
 from fastapi import FastAPI, Depends, HTTPException, Request, Response
+from fastapi.exceptions import RequestValidationError
 from fastapi.staticfiles import StaticFiles
 from pydantic import AwareDatetime, BaseModel, Field
 
@@ -31,12 +32,18 @@ def connect():
 @asynccontextmanager
 async def lifespan(app):
     with connect() as db:
+        db.execute("SELECT pg_advisory_xact_lock(511844301)")
         db.execute(open("schema.sql", encoding="utf-8").read())
         db.execute(open("fleet.sql", encoding="utf-8").read())
     yield
 
 
 app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
+
+
+@app.exception_handler(RequestValidationError)
+async def invalid_request(req: Request, exc: RequestValidationError):
+    return JSONResponse({"detail": "Please check your entries and try again."}, status_code=422)
 
 
 @app.exception_handler(CacheTimeout)
@@ -49,8 +56,12 @@ async def dependency_unavailable(req: Request, exc: Exception):
 @app.middleware("http")
 async def origin_guard(req: Request, call_next):
     if req.method not in ("GET", "HEAD") and req.url.path != "/api/device/heartbeat" and req.headers.get("origin") != "https://" + os.environ["PORTAL_DOMAIN"]:
-        return Response(status_code=403)
-    return await call_next(req)
+        response = JSONResponse({"detail": "Request origin is not allowed."}, status_code=403)
+    else:
+        response = await call_next(req)
+    if req.url.path.startswith("/api/"):
+        response.headers["Cache-Control"] = "no-store"
+    return response
 
 
 class Login(BaseModel):
@@ -235,7 +246,7 @@ def board(user=Depends(signed_in)):
         return {**profile, "paid_plan": db.execute("SELECT seats,devices_per_member,expires FROM paid_plans WHERE org=%s",(user["org"],)).fetchone(), "role": user["role"], "organization": user["org"], "organizations": db.execute("SELECT id,name FROM organizations ORDER BY name").fetchall() if user["role"]=="super_admin" else [], "members": rows("SELECT id,email FROM members WHERE org=%s ORDER BY email"),
                 "presets": rows("SELECT id,name,points FROM presets WHERE org=%s ORDER BY name"),
                 "licenses": rows("SELECT * FROM licenses WHERE org=%s ORDER BY id DESC"),
-                "devices": rows("SELECT d.id,d.name,d.seen,l.name AS license FROM devices d JOIN licenses l ON l.id=d.license WHERE l.org=%s ORDER BY d.id"),
+                "devices": rows("SELECT d.id,d.name,d.seen,d.revoked,l.name AS license FROM devices d JOIN licenses l ON l.id=d.license WHERE l.org=%s ORDER BY d.id"),
                 "shifts": rows("SELECT * FROM shifts WHERE org=%s ORDER BY starts,id"),
                 "check_ins": rows("""SELECT c.member,m.email,c.latitude,c.longitude,c.accuracy_m,c.captured_at,c.received_at
                     FROM gps_checkins c JOIN members m ON m.org=c.org AND m.id=c.member

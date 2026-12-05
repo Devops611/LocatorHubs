@@ -13,7 +13,7 @@ printf '<resources><string name="portal_url">%s</string></resources>' "$url" > "
 cp AndroidManifest.xml "$build/AndroidManifest.xml"
 anchors='<certificates src="system"/>'
 if [[ -n "${STAGING_CA:-}" ]]; then
-    [[ "$url" == 'https://localhost:8443/' ]] || exit 2
+    [[ "$url" == 'https://localhost:8443/' || "$url" == 'https://localhost:18443/' ]] || exit 2
     mkdir "$build/res/raw"
     cp "$STAGING_CA" "$build/res/raw/staging_ca.crt"
     anchors='<certificates src="@raw/staging_ca"/>'

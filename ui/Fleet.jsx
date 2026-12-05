@@ -26,5 +26,14 @@ export default function Fleet({board,api,run,refresh,busy,page}){
     run(async()=>setPairing((await api("licenses/"+l.id+"/pairing",{name})).code));
   }}>Create phone code</button></form></>}</article>)}
   {pairing&&<article><label>One-time phone code · expires in 10 minutes<input readOnly value={pairing}/></label><button onClick={()=>setPairing("")}>Dismiss code</button></article>}{token&&<article><label>New device credential · copy once<input readOnly value={token}/></label><button onClick={()=>setToken('')}>Dismiss credential</button></article>}</section></div>
-  <div hidden={page!=="devices"}><h1>Devices</h1><section aria-label="Registered devices"><button disabled={busy} onClick={()=>run(refresh)}>Refresh device status</button>{board.devices.length?board.devices.map(d=><article key={d.id}><strong>{d.name}</strong> · {d.license} · {d.seen?'Last contact '+new Date(d.seen).toLocaleString('en-GB',{timeZone:'Asia/Qatar'}):'Awaiting first heartbeat'}</article>):'No devices registered'}</section></div></>
+  <div hidden={page!=="devices"}><h1>Devices</h1><section aria-label="Registered devices"><button disabled={busy} onClick={()=>run(refresh)}>Refresh device status</button>{board.devices.length?board.devices.map(d=><article key={d.id}><strong>{d.name}</strong> · {d.license} · {d.seen?'Last contact '+new Date(d.seen).toLocaleString('en-GB',{timeZone:'Asia/Qatar'}):'Awaiting first heartbeat'}
+        {d.revoked ? ' · Revoked' : <button className="ml-3" disabled={busy} onClick={()=>{
+          if(window.confirm('Revoke '+d.name+' and free its device slot?')){
+            run(async()=>{
+              await api('devices/'+d.id+'/revoke',{});
+              await refresh();
+            });
+          }
+        }}>Revoke device</button>}
+      </article>):'No devices registered'}</section></div></>
 }

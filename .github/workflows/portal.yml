@@ -1,0 +1,40 @@
+name: Portal verification
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    env:
+      COMPOSE_PROJECT_NAME: anydoor_readiness
+      PORTAL_DOMAIN: localhost:8443
+      DB_PASSWORD: ephemeral-staging-only
+      APP_BUILD: diagnostics-staging
+    steps:
+      - uses: actions/checkout@v4
+      - run: node --test ui/calendar.test.mjs
+      - run: bash verify-staging.sh
+      - name: Verify portal flows in Chrome
+        run: |
+          umask 077
+          demo="$(mktemp)"
+          trap 'rm -f "$demo"' EXIT
+          export STAGING_EMAIL=browser@example.invalid
+          export STAGING_PASSWORD="$(openssl rand -hex 24)"
+          echo "::add-mask::$STAGING_PASSWORD"
+          printf '%s\n' "$STAGING_PASSWORD" | docker compose exec -T web python server.py Browser "$STAGING_EMAIL" manager
+          npm install --prefix "$RUNNER_TEMP/browser" playwright@1.56.1
+          export NODE_PATH="$RUNNER_TEMP/browser/node_modules"
+          export CHROME_PATH="$(command -v google-chrome)"
+          node staging-browser.cjs
+          node staging-operator.cjs
+          docker compose exec -T web python - < provision-staging-demo.py > "$demo"
+          node verify-staging-demo.cjs "$demo"
+          node verify-diagnostics.cjs "$demo"
+          node verify-gps-checkin.cjs "$demo"
+          node verify-phone-pairing.cjs "$demo"
+      - run: bash verify-connectivity.sh
+      - if: failure()
+        run: docker compose -p anydoor_readiness logs web db cache proxy
+      - if: always()
+        run: docker compose -p anydoor_readiness down --volumes

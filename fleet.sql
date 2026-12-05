@@ -3,9 +3,15 @@ ALTER TABLE shifts ADD COLUMN IF NOT EXISTS preset bigint;
 DO $$ BEGIN IF NOT EXISTS (SELECT FROM pg_constraint WHERE conname='shifts_tenant_preset') THEN ALTER TABLE shifts ADD CONSTRAINT shifts_tenant_preset FOREIGN KEY(org,preset) REFERENCES presets(org,id); END IF; END $$;
 CREATE TABLE IF NOT EXISTS licenses(id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY, org bigint NOT NULL REFERENCES organizations, name text NOT NULL, member bigint NOT NULL, expires date NOT NULL, seats int NOT NULL CHECK(seats>0), revoked boolean NOT NULL DEFAULT false, FOREIGN KEY(org,member) REFERENCES members(org,id));
 CREATE TABLE IF NOT EXISTS devices(id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY, license bigint NOT NULL REFERENCES licenses, name text NOT NULL, secret_hash text UNIQUE NOT NULL, seen timestamptz);
+ALTER TABLE devices ADD COLUMN IF NOT EXISTS revoked boolean NOT NULL DEFAULT false;
 ALTER TABLE audit ALTER COLUMN shift DROP NOT NULL;
-ALTER TABLE members DROP CONSTRAINT IF EXISTS members_role_check;
-ALTER TABLE members ADD CONSTRAINT members_role_check CHECK(role IN ('operator','manager','super_admin'));
+DO $$ BEGIN
+    IF NOT EXISTS (SELECT FROM pg_constraint WHERE conrelid='members'::regclass
+        AND conname='members_role_check' AND pg_get_constraintdef(oid) LIKE '%super_admin%') THEN
+        ALTER TABLE members DROP CONSTRAINT IF EXISTS members_role_check;
+        ALTER TABLE members ADD CONSTRAINT members_role_check CHECK(role IN ('operator','manager','super_admin'));
+    END IF;
+END $$;
 
 CREATE TABLE IF NOT EXISTS shift_pauses(
     shift bigint NOT NULL REFERENCES shifts ON DELETE CASCADE,

@@ -100,3 +100,26 @@
 - [ ] **P1 · config contract।** Server time, assignment, expiry ও route geometry দিয়ে একই preview state। Offline অধিকার প্রমাণিত হলে সীমিত signed snapshot ডিজাইন ও পরীক্ষা।
 
 [Subgraph 5 ও 6-এর বিস্তারিত](ARCHITECTURE-GAP.md)
+
+## Production readiness review
+
+- [x] Local staging API. Tenant isolation, paid-plan expiry, concurrent seat allocation, device heartbeat ও license revocation পাস। একই license-এর একটি device revoke করে slot পুনর্ব্যবহার এবং অন্য প্রতিষ্ঠানের revoke আটকানো যাচাই হয়েছে।
+- [x] Chrome. তিন ভূমিকায় sign-in, navigation ও Map view। Operator-এর Qatar midnight playback, shift end, Pause/Resume ও license cutoff। GPS permission, share, Manager view ও withdrawal। One-time pairing, replay rejection, automatic heartbeat, Last contact এবং Manager revoke পাস। ফোনের UI Chrome-এ Android user agent দিয়ে চালানো হয়েছে।
+- [x] Infrastructure. Local HTTPS certificate chain, PostgreSQL dump restore ও shift checksum পাস। PostgreSQL ও Redis আলাদাভাবে থামিয়ে HTTP 503 এবং পুনরুদ্ধারে HTTP 200 দেখা গেছে।
+- [x] API validation response থেকে সংবেদনশীল ইনপুট বাদ এবং API response-এ `Cache-Control: no-store`। Startup schema changes একই database lock-এর অধীনে চলে।
+- [ ] Release candidate VPS-এ প্রয়োগ করে একই প্রতিষ্ঠানে GPS share, accuracy ও capture time মিলানো, withdrawal এবং তিন ভূমিকায় Diagnostics পরীক্ষা।
+- [ ] Public hostname-এ HTTPS, বাস্তব Android ফোনে Qatar SIM ও Wi-Fi heartbeat, Chrome-এর সঙ্গে marker parity এবং production backup-এর off-host restore পরীক্ষা।
+
+## Part 2 ও Part 3 · পরবর্তী কাজ
+
+- [x] **P0 · Chrome schedule regression।** শনিবার–বৃহস্পতিবারের Qatar schedule দিয়ে শনিবারের 08:00–12:00 ও 13:00–18:00 split shift, মাঝের বিরতি, 18:00 cutoff এবং Qatar midnight অতিক্রমের পরীক্ষা পাস। Overlap-এ ব্যক্তিগত রুট অগ্রাধিকার পেয়েছে। Manager API দিয়ে রুট বদলানোর পর Operator-এর খোলা পেজে reload ছাড়াই নতুন রুট এসেছে।
+- [x] **P0 · Staging APK build ও install।** APK নতুন করে build করা হয়েছে। `apksigner` দিয়ে signature যাচাই এবং Android 35 emulator-এ ADB install সফল। Android user 0-এর package path পাওয়া গেছে।
+- [ ] **P0 · Android WebView regression।** Emulator boot flag পরে `1` হলেও activity launch-এ Android `Error type 3` দিয়েছে এবং package service `DEAD_OBJECT` ফিরিয়েছে। Compiled APK manifest-এ launcher activity আছে। WebView চালু হলে `android/compare-staging.cjs` দিয়ে overnight ও split shift, overlap, Manager update এবং client wall-clock rollback-এ Chrome-এর সঙ্গে marker position ও timing মিলাতে হবে। স্ক্রিপ্টে sample tolerance ২ মিটার ও ১ সেকেন্ড।
+- [x] **P0 · Chrome clock ও freshness।** পেজের wall clock ২৪ ঘণ্টা পেছালেও marker এগিয়েছে। Board sync বন্ধ করে stale অবস্থায় marker সরে যাওয়া এবং fresh sync-এ ফিরে আসা যাচাই হয়েছে।
+- [ ] **P0 · Device freshness।** বাস্তব device clock change, sleep ও restart-এর পর playback ও fresh sync যাচাই।
+- [x] **P0 · Qatar route segment।** Staging API-তে দুই waypoint polygon-এর ভেতরে নিশ্চিত করা হয়েছে। মাঝের segment বাইরে যাওয়ায় route save HTTP 422 দিয়ে প্রত্যাখ্যাত হয়েছে।
+- [ ] **P1 · Per-shift playback settings।** Backend-validated speed ও policy-controlled override। Override-এর expiry, audit, manager lock ও license cutoff পরীক্ষা।
+- [ ] **P1 · Android identity।** Keystore challenge-response, replay rejection ও পুনঃনিবন্ধন পরীক্ষা। Public HTTPS ও certificate rotation যাচাই।
+- [ ] **P2 · Offline প্রয়োজন মূল্যায়ন।** প্রয়োজন নিশ্চিত হলে সীমিত মেয়াদের signed assignment এবং reboot, অন্য device, expiry ও revocation আচরণের স্পেসিফিকেশন।
+
+বর্তমান বাস্তবায়ন ও গ্রহণযোগ্যতার শর্ত [ARCHITECTURE-GAP.md](ARCHITECTURE-GAP.md)-তে আছে।

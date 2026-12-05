@@ -81,3 +81,25 @@ GPS check-in কেবল Operator-এর স্পষ্ট Share অ্যা�
 লোকাল স্টেজিংয়ে Operator Resume এবং GPS preview/share অবস্থার উন্নয়ন পরীক্ষা হয়েছে। VPS ও বাস্তব ফোনের গ্রহণযোগ্যতার পরীক্ষা খোলা আছে। বিস্তারিত [PRODUCT-TODO.md](PRODUCT-TODO.md)।
 
 Diagnostics পেজ তিনটি ভূমিকায় যোগ হয়েছে। লোকাল Chrome-এ build label, API ready, নিয়ন্ত্রিত 503 এবং সংযোগ পুনরুদ্ধার যাচাই হয়েছে। Android–Chrome route parity পরীক্ষায় Android WebView প্রস্তুত হওয়ার সময়সীমা পেরিয়েছে, তাই জোড়া অবস্থান ও সময়ের ফল এখনও বাকি।
+
+## Part 2 · Work-Time Schedule Engine
+
+| চাহিদা | বর্তমান আচরণ | বাকি কাজ |
+|---|---|---|
+| Qatar সাপ্তাহিক ও রাত-পেরোনো শিফট | Manager দিন, সময় ও রুট সেভ করেন। Chrome পরীক্ষায় Qatar midnight অতিক্রম, শিফট শেষ এবং লাইসেন্স cutoff পাস। | একই দিনে দুটি আলাদা window এবং overlap-এ ব্যক্তিগত বনাম দলীয় শিফট পরীক্ষা। একই স্তরে বর্তমান ক্রম shift ID অনুযায়ী। |
+| শিফটভিত্তিক রুট, লোকেশন ও গতি | শিফটের সঙ্গে এক-পয়েন্ট preset বা রুট যুক্ত করা যায়। | শিফটভিত্তিক playback speed সেভ করে একই timeline-এ Chrome ও Android WebView মিলানো। |
+| Off-shift ও grace | শিফট শেষ, লাইসেন্স expiry বা ১৫ সেকেন্ড stale sync-এ পোর্টালের playback থামে। ডিভাইসের GPS স্বাভাবিক থাকে এবং Operator চাইলে আলাদা check-in শেয়ার করেন। | Map animation-এ চাইলে visual fade পরীক্ষা। Fade চললেও শেষ সময়ের পর marker অবস্থান আর এগোবে না। |
+| Manual override | Operator ৩০ মিনিট Pause ও Resume করতে পারেন। Manager lock API-তেও কার্যকর। | Temporarily switch route বা schedule override-এর policy, মেয়াদ ও audit নির্ধারণ। Active assignment, entitlement ও manager lock বহাল থাকবে। |
+| Manager schedule push | Manager পুরো টিম বা নির্দিষ্ট সদস্যকে বরাদ্দ করেন। Operator polling-এ পরিবর্তন পান। | খোলা Chrome ও Android session-এ রুট বদল, reassign এবং lock-এর propagation time মাপা। |
+
+## Part 3 · Risk & Security
+
+| ঝুঁকি | বর্তমান নিয়ন্ত্রণ | পরবর্তী যাচাই বা নকশা |
+|---|---|---|
+| License ও billing bypass | Plan expiry, seat এবং revoke সার্ভারে কার্যকর। | Modified client দিয়েও নতুন assignment, pairing বা heartbeat access পাওয়া যায় কি না staging-এ পরীক্ষা। Offline ব্যবহারের প্রয়োজন হলে স্বল্পমেয়াদি, key-bound signed assignment-এর contract নির্ধারণ। |
+| Clock rollback ও replay | Playback সময় server time ও monotonic browser clock থেকে হিসাব করে। Pairing code একবার ব্যবহারযোগ্য। | Wall-clock পরিবর্তন, stale response, sleep ও restart-এ fresh sync ছাড়া playback চালু হয় কি না পরীক্ষা। |
+| Credential interception | Staging-এ TLS chain যাচাই হয়েছে। Android production build system trust ব্যবহার করে। Pairing code-এর hash রাখা হয় এবং মেয়াদ ১০ মিনিট। | Public HTTPS verify। SPKI pinning প্রয়োজন হলে backup pin, certificate rotation ও recovery test নির্ধারণ। Provisioning-এর জন্য login OTP দরকার হলে আলাদা flow হিসেবে নকশা। |
+| Device cloning ও sharing | Device seat, credential hash, পৃথক revoke এবং slot পুনর্ব্যবহার যাচাই হয়েছে। | Android Keystore key pair ও challenge-response proof of possession নিয়ে নকশা। অন্য ফোনে credential কপি, challenge replay ও device replacement পরীক্ষা। |
+| Geofence | Backend bounding rectangle-এর পাশাপাশি Qatar polygon দিয়ে পুরো রুটের geometry যাচাই করে। | দুই waypoint ভেতরে থাকলেও মাঝের segment বাইরে গেলে প্রত্যাখ্যান পরীক্ষা। প্রয়োজন হলে প্রতিষ্ঠানের sub-zone এবং GPS স্থানাঙ্ক ছাড়া rejection audit যোগ। |
+
+এই পরিকল্পনার Android অংশ AnyDoor-এর নিজস্ব map simulation ও সম্মতিভিত্তিক GPS check-in-এ প্রযোজ্য। System-wide location injection, mock flag লুকানো, Wi‑Fi/GNSS/cell/BLE বা step signal পরিবর্তন এবং অ্যাপভিত্তিক detection bypass এই কাজের আওতার বাইরে।

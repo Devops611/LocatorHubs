@@ -108,13 +108,28 @@ def install(app, connect, manager, signed_in):
             row=db.execute("SELECT seats FROM licenses WHERE id=%s AND org=%s AND EXISTS (SELECT 1 FROM paid_plans p WHERE p.org=licenses.org AND p.expires >= (now() AT TIME ZONE 'Asia/Qatar')::date) AND NOT revoked AND expires >= (now() AT TIME ZONE 'Asia/Qatar')::date FOR UPDATE",(lid,user["org"])).fetchone()
             if not row:
                 raise HTTPException(422,"License unavailable")
-            count=db.execute("SELECT count(*) AS n FROM devices WHERE license=%s",(lid,)).fetchone()["n"]
+            count=db.execute("SELECT count(*) AS n FROM devices WHERE license=%s AND NOT revoked",(lid,)).fetchone()["n"]
             if count >= row["seats"]:
                 raise HTTPException(409,"Device limit reached")
             token=secrets.token_urlsafe(32)
             db.execute("INSERT INTO devices(license,name,secret_hash) VALUES(%s,%s,%s)",(lid,data.name,sha256(token.encode()).hexdigest()))
             record(db,user,"Registered device " + data.name)
         return {"token":token}
+
+    @app.post("/api/devices/{device_id}/revoke")
+    def revoke_device(device_id: int, user=Depends(manager)):
+        with connect() as db:
+            license_row = db.execute("""SELECT l.id FROM licenses l
+                JOIN devices d ON d.license=l.id WHERE d.id=%s AND l.org=%s
+                FOR UPDATE OF l""", (device_id, user["org"])).fetchone()
+            if not license_row:
+                raise HTTPException(404, "Device not found")
+            device = db.execute("""UPDATE devices SET revoked=true
+                WHERE id=%s AND license=%s AND NOT revoked RETURNING name""",
+                (device_id, license_row["id"])).fetchone()
+            if device:
+                record(db, user, "Revoked device " + device["name"])
+        return {"ok": True}
 
     @app.post("/api/licenses/{lid}/pairing")
     def pairing(lid:int,data:Device,user=Depends(manager)):
@@ -146,7 +161,7 @@ def install(app, connect, manager, signed_in):
             code=db.execute("DELETE FROM phone_pairings WHERE license=%s AND code_hash=%s AND expires>clock_timestamp() RETURNING name",(row["id"],digest)).fetchone()
             if not code:
                 raise HTTPException(403,"Invalid or expired pairing code")
-            count=db.execute("SELECT count(*) AS n FROM devices WHERE license=%s",(row["id"],)).fetchone()
+            count=db.execute("SELECT count(*) AS n FROM devices WHERE license=%s AND NOT revoked",(row["id"],)).fetchone()
             if count["n"]>=row["seats"]:
                 raise HTTPException(409,"Device limit reached")
             token=secrets.token_urlsafe(32)
@@ -173,7 +188,7 @@ def install(app, connect, manager, signed_in):
         with connect() as db:
             row=db.execute("""UPDATE devices d SET seen=now() FROM licenses l JOIN paid_plans p ON p.org=l.org
                 WHERE p.expires >= (now() AT TIME ZONE 'Asia/Qatar')::date AND d.license=l.id
-                AND NOT l.revoked AND l.expires >= (now() AT TIME ZONE 'Asia/Qatar')::date AND d.secret_hash=%s
+                AND NOT d.revoked AND NOT l.revoked AND l.expires >= (now() AT TIME ZONE 'Asia/Qatar')::date AND d.secret_hash=%s
                 AND (%s::bigint IS NULL OR (l.member=%s AND l.org=%s)) RETURNING d.seen""",
                 (key,member,member,org)).fetchone()
             if not row:
