@@ -46,4 +46,6 @@ The output is `android/out/anydoor-unsigned.apk`. Sign it with your release key 
 - Generate a one-time pairing code and check that the same phone’s Last contact advances over both Wi-Fi and cellular data.
 - Back up PostgreSQL to protected off-host storage and restore a copy to a separate database. See the current outstanding checks in [PRODUCT-TODO.md](PRODUCT-TODO.md).
 
+To show the deployed commit in the portal Diagnostics page, set `APP_BUILD` to the current short Git SHA when starting the web container. Keep the same Compose files and domain previously used on the host.
+
 This package starts with a fresh database on a new VPS. It does not contain the local demo accounts, staging certificates or a database export. A data migration, if needed, is a separate operation.

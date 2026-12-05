@@ -20,33 +20,44 @@ function activeWindow(shift,earliest,latest){
   return null;
 }
 
-export default function OperatorPlayback({board,suspended}){
+export function usePlaybackClock(){
   const [,tick]=useState(0);
   useEffect(()=>{
     const timer=setInterval(()=>tick(value=>value+1),100);
     return ()=>clearInterval(timer);
   },[]);
-  const now=performance.now();
+  return performance.now();
+}
+
+export function playbackState(board,now){
   const age=now-board.requestedAt;
   const reference=Date.parse(board.server_now);
   const earliest=reference+Math.max(0,now-board.receivedAt);
   const latest=reference+age;
-  if(suspended)return null;
   if(age>=15000){
     const synced=new Date(reference).toLocaleString('en-GB',{timeZone:'Asia/Qatar'});
-    return <p role="status">Simulation stopped · last sync {synced} (Qatar).</p>;
+    return {reason:`Simulation stopped · last sync ${synced} (Qatar).`};
   }
-  if(!(latest<Date.parse(board.expires_at)))return <p role="status">Simulation stopped · no active license.</p>;
+  if(!(latest<Date.parse(board.expires_at)))return {reason:'Simulation stopped · no active license.'};
   // The API orders personal assignments first, then by stable shift ID.
   for(const shift of board.shifts){
     const start=activeWindow(shift,earliest,latest);
     if(start===null)continue;
-    if(Date.parse(shift.paused_until)>earliest)return <p role="status">Simulation paused · {shift.name}</p>;
+    if(Date.parse(shift.paused_until)>earliest)return {shift,reason:`Simulation paused · ${shift.name}`};
     const preset=board.routes.find(route=>route.id===shift.preset);
-    if(!preset)return <p role="status">Active shift has no route · {shift.name}</p>;
+    if(!preset)return {shift,reason:`Active shift has no route · ${shift.name}`};
     const resumed=Date.parse(shift.resume_at);
     const epoch=Number.isFinite(resumed)&&resumed<=earliest?Math.max(start,resumed):start;
-    return <RoutePreview key={[shift.id,start,preset.id].join('-')} preset={preset} elapsedSeconds={Math.max(0,(earliest-epoch)/1000)} automatic/>;
+    return {shift,start,preset,elapsedSeconds:Math.max(0,(earliest-epoch)/1000)};
   }
-  return <p role="status">Waiting for an assigned shift.</p>;
+  return {reason:'Waiting for an assigned shift.'};
+}
+
+export default function OperatorPlayback({board,suspended}){
+  const now=usePlaybackClock();
+  if(suspended)return null;
+  const state=playbackState(board,now);
+  if(state.reason)return <p role="status">{state.reason}</p>;
+  return <RoutePreview key={[state.shift.id,state.start,state.preset.id].join('-')}
+    preset={state.preset} elapsedSeconds={state.elapsedSeconds} automatic/>;
 }

@@ -157,7 +157,7 @@ def health():
     with connect() as db:
         db.execute("SELECT 1")
     cache.ping()
-    return {"status":"ready"}
+    return {"status":"ready","build":os.getenv("APP_BUILD","Unlabelled")}
 
 
 class GpsCheckIn(BaseModel):

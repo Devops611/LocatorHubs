@@ -7,6 +7,7 @@ services:
       PGHOST: db
       PGDATABASE: portal
       PGUSER: portal
+      APP_BUILD: ${APP_BUILD:-Unlabelled}
       PORTAL_DOMAIN: ${PORTAL_DOMAIN:?Set PORTAL_DOMAIN}
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/health', timeout=4)"]

@@ -1,3 +1,4 @@
+import Diagnostics from './Diagnostics.jsx';
 import GpsCheckIn,{TeamCheckIns} from './GpsCheckIn.jsx';
 import MapView from './MapView.jsx';
 import PortalShell,{usePortalPage} from './PortalShell.jsx';
@@ -79,6 +80,7 @@ function App(){
       <Fleet key={board.organization} {...{board,api,run,refresh,busy,page}}/>
       <div hidden={page!=="activity"}><h1>Activity</h1><section><h2>Recent changes</h2>{board.audit.length?board.audit.map((a,i)=><article key={i}>{a.email} · {a.action} {a.shift && "#"+a.shift} · {new Date(a.happened).toLocaleString('en-GB',{timeZone:'Asia/Qatar'})}</article>):'No changes yet'}</section></div>
     </>}
+    {page==="diagnostics"&&<Diagnostics {...{board,api}}/>}
     {page==="check-ins"&&<TeamCheckIns checkIns={board.check_ins} refresh={()=>run(refresh)} busy={busy}/>}
     {page==="map"&&<MapView key={board.organization||board.email} routes={board.role==="operator"?board.routes:board.presets} operator={board.role==="operator"}/>}
   </PortalShell>;

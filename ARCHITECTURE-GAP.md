@@ -25,6 +25,24 @@
 | Schedule engine | React server time থেকে কাতারের শিফট, রাত পেরোনো সময়, Pause এবং লাইসেন্সের মেয়াদ হিসাব করে। অনুমোদনের তথ্য পুরোনো হলে simulation থামে | Native Java engine নেই। একই সিদ্ধান্ত ওয়েব ও Android-এ রাখতে কার্যকর entitlement ও shift window-এর সার্ভার চুক্তি আগে নির্ধারণ করতে হবে |
 | Geocoder ও GeoMath | বাংলা UI-নিরপেক্ষ GeoNames lookup ওয়েবে। মানচিত্রে WGS-84, API-তে boundary যাচাই | Native Geocoder/GeoMath নেই। live lookup যোগ হলে server-side country filter ও polygon নিয়ম পুনর্ব্যবহার করা হবে |
 
+## Subgraph 3 · Location Simulation
+
+| ডায়াগ্রামের অংশ | বর্তমান বাস্তবায়ন | পরিকল্পনা ও পরীক্ষা |
+|---|---|---|
+| Spoof Service | Android-এ স্বতন্ত্র service নেই। `OperatorPlayback.jsx` ও `RoutePreview.jsx` AnyDoor-এর মানচিত্রে কাল্পনিক অবস্থান চালায় | অ্যাপের নিজস্ব preview session-এ running, paused, complete ও disconnected অবস্থা পরিষ্কার দেখানো। উইন্ডো বন্ধ বা entitlement পুরোনো হলে preview থামে কি না পরীক্ষা |
+| Test Providers | Android-wide provider controller নেই। ওয়েব ও স্টেজিং টেস্টে নমুনা অবস্থান ও সময় ব্যবহার হয় | AnyDoor-এর নিজস্ব test harness-এ সীমাবদ্ধ route fixtures। একই fixture দিয়ে Chrome ও Android-এ marker coordinates, সময় ও route completion মিলিয়ে দেখা |
+| Joystick Overlay | জয়স্টিক নেই। Manager-এর রুট প্রিভিউতে গতি, Pause ও Reset আছে। Operator-এর assignment playback-এ Pause ও Resume আছে | প্রয়োজন হলে Manager-এর preview-তে অ্যাপের মানচিত্রের ভেতর দিক-নিয়ন্ত্রণ যোগ করা। দিক বদল, Reset এবং কাতারের সীমানার বাইরে marker যেতে না পারা পরীক্ষা |
+| Qatar Route Simulation | WGS-84 waypoint interpolation, Qatar polygon validation, server-time playback, Pause/Resume ও লাইসেন্স expiry আছে। VPS-এ marker-এর দূরত্ব বাড়া ও Pause/Resume যাচাই হয়েছে | Chrome–Android অবস্থান ও সময় তুলনা, অপ্রাপ্য map tile-এর fallback, static pin ও duplicate waypoint regression পরীক্ষা |
+
+## Subgraph 4 · Configuration and Diagnostics
+
+| ডায়াগ্রামের অংশ | বর্তমান বাস্তবায়ন | পরিকল্পনা ও পরীক্ষা |
+|---|---|---|
+| Shared Config Keys | Android build-এ `PORTAL_URL` এবং FastAPI-তে `PORTAL_DOMAIN` আছে। কাতার সময় ও playback freshness-এর কিছু মান React-এ আছে | server-owned versioned DTO-তে timezone, playback speed ও freshness limit নির্ধারণ। Chrome ও Android একই contract version পড়ে কি না যাচাই |
+| Signed Config Snapshot | ক্লায়েন্ট HTTPS-এ live board নেয়। server clock থেকে লাইসেন্স ও শিফট গণনা করে এবং তথ্য পুরোনো হলে preview থামে | Offline caching দরকার হলে server-signed, স্বল্পমেয়াদি, tenant/operator-scoped assignment snapshot যোগ করার পরিকল্পনা। পরিবর্তিত payload, অন্য সদস্যের snapshot, expiry ও পুরোনো version প্রত্যাখ্যান পরীক্ষা |
+| Root Commands & SELinux Guard | বর্তমান Android ক্লায়েন্ট সাধারণ HTTPS WebView ও foreground location permission দিয়ে কাজ করে। app-level simulation-এর জন্য root dependency নেই | Supported Android version, location permission ও WebView readiness দেখানো। এই অ্যাপের রিলিজ শর্তে system-wide location পরিবর্তন বা root/SELinux অপারেশন অন্তর্ভুক্ত করা হয়নি |
+| Environment & Risk Status | `/api/health` PostgreSQL ও Redis পরীক্ষা করে। পোর্টাল license expiry, শেষ sync, GPS permission error ও Last contact দেখায় | সাধারণ Diagnostics পেজে build version, API reachability, last sync, active assignment ও স্থগিত হওয়ার কারণ দেখানো। ডায়াগনস্টিকসে টোকেন বা GPS রিডিং প্রকাশ না পাওয়ার পরীক্ষা |
+
 ## বর্তমান ডেটা প্রবাহ
 
 ```mermaid
@@ -51,3 +69,5 @@ GPS check-in কেবল Operator-এর স্পষ্ট Share অ্যা�
 | P2 | Geocoding, OTP ও বিপণন প্রবাহ | ইংরেজি ও আরবি query কাতারের ফল দেয়। OTP যোগ হলে expiry ও replay পরীক্ষা। বিলিং যোগ হলে একই webhook থেকে একবারই entitlement পরিবর্তন |
 
 লোকাল স্টেজিংয়ে Operator Resume এবং GPS preview/share অবস্থার উন্নয়ন পরীক্ষা হয়েছে। VPS ও বাস্তব ফোনের গ্রহণযোগ্যতার পরীক্ষা খোলা আছে। বিস্তারিত [PRODUCT-TODO.md](PRODUCT-TODO.md)।
+
+Diagnostics পেজ তিনটি ভূমিকায় যোগ হয়েছে। লোকাল Chrome-এ build label, API ready, নিয়ন্ত্রিত 503 এবং সংযোগ পুনরুদ্ধার যাচাই হয়েছে। Android–Chrome route parity পরীক্ষায় Android WebView প্রস্তুত হওয়ার সময়সীমা পেরিয়েছে, তাই জোড়া অবস্থান ও সময়ের ফল এখনও বাকি।

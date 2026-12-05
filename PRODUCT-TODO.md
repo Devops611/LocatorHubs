@@ -65,7 +65,7 @@
 
 [আর্কিটেকচার গ্যাপ ও গ্রহণযোগ্যতার পরীক্ষা](ARCHITECTURE-GAP.md)-তে ডায়াগ্রামের প্রতিটি অংশ বর্তমান সোর্সের সঙ্গে মিলিয়ে দেখা হয়েছে।
 
-- [ ] **P0 · VPS যাচাই সম্পূর্ণ।** ৬ ডিসেম্বর ২০২৬-এ operator@example.com-এর Doha Test Shift-এ রুটের শেষ অবস্থান ১১১২.০ মিটার দেখা গেছে। Pause for 30 minutes চাপলে marker সরেছে এবং Simulation paused ও ০১:৩৫:০৪ Qatar time দেখা গেছে। রিলোডের পরেও বিরতি সক্রিয় ছিল। পর্যবেক্ষণের আগেই রুট শেষ হওয়ায় চলমান marker মাপা হয়নি। প্রথম GPS রিডিং ব্যর্থ হয়েছিল। পরেরবার ব্যবহারকারী সফল শেয়ারের কথা জানালেও VPS-এর ইন-অ্যাপ Operator ট্যাবে Last shared check-in বা নতুন শিফট দেখা যায়নি। সংযুক্ত স্ক্রিনশটে GPS রিডিংয়ের সঙ্গে Share GPS check-in ও Discard reading দেখা গেছে, যা পাঠানোর আগের প্রিভিউ। একই Doha Test Shift তখনও ০১:৩৫:০৪ পর্যন্ত paused ছিল। একই অ্যাকাউন্টের সফল GPS share, Manager-এর স্থানাঙ্ক, accuracy ও সময় এবং নতুন শিফটে marker-এর চলাচল যাচাই বাকি।
+- [ ] **P0 · VPS যাচাই সম্পূর্ণ।** ৬ ডিসেম্বর ২০২৬-এ VPS-এর operator@example.com সেশনে Doha Test Shift ও Doha Test Route যাচাই। Resume-এর পর marker ২.২৯ থেকে ৩.৪৬ মিটার এগিয়েছে। Pause চাপলে marker সরেছে এবং Pause ends ০১:৪৮:১২ Qatar time দেখা গেছে। দ্বিতীয়বার Resume-এ Playing এবং marker ফিরে এসেছে। Operator পোর্টালে Last shared check-in দেখা যায়নি। সফল GPS share ও Manager-এ একই স্থানাঙ্ক, accuracy এবং ধারণের সময় মিলানো বাকি।
 - [ ] **P0 · পাবলিক HTTPS ও প্রকৃত ফোন।** একই ফোনে Wi-Fi ও Qatar SIM-এর heartbeat, পুনঃসংযোগ ও revoke পরীক্ষা।
 - [ ] **P1 · Android device identity।** Keystore key pair-ভিত্তিক enrollment, dedicated assignment API ও background sync-এর প্রয়োজন নির্ধারণ।
 - [ ] **P1 · একক schedule contract।** সার্ভারের কার্যকর শিফট ও মেয়াদ থেকে Chrome ও Android-এ একই marker, Pause ও off-shift ফল যাচাই।
@@ -77,3 +77,14 @@
 - [x] GPS preview ও সফল share আলাদা করে দেখানো হয়। রিডিংয়ের মেয়াদ পেরোলে নতুন রিডিং চাইবে। অবস্থানের অনুমতি, ডিভাইসের অবস্থান পাওয়া ও টাইমআউটের আলাদা বার্তা আছে।
 - [x] লোকাল Chrome-এ রাত-পেরোনো shift start, marker movement, shift end, Pause, Resume ও license expiry পাস। অনুমতি প্রত্যাখ্যান, discard, explicit share এবং Manager-এর persisted GPS reading পাস। API, PostgreSQL, Redis, HTTPS এবং backup restore পরীক্ষাও পাস।
 - [ ] এই রিলিজ VPS-এ প্রয়োগ করে একই Operator-এর marker, Resume এবং Manager-এর GPS রিডিং মিলিয়ে P0 বন্ধ করা।
+
+## Location Simulation ও Configuration Diagnostics
+
+- [x] **VPS route playback।** নতুন VPS বিল্ডে marker-এর অবস্থান এগোনো, Pause-এ marker সরানো ও Resume-এ আবার চলা যাচাই হয়েছে।
+- [ ] **P0 · রুট মিল পরীক্ষা।** একই staging demo রুট ও সময় ব্যবহার করে Android WebView এবং Chrome-এর দুটি marker sample তুলনার স্ক্রিপ্ট তৈরি। Android 35 এমুলেটর ADB-তে দেখা গেলেও Android boot ও প্রস্তুত WebView-এর অপেক্ষা টাইমআউট হয়েছে। জোড়া অবস্থান ও সময়ের মাপ এখনও পাওয়া যায়নি।
+- [ ] **P1 · in-app direction control।** Manager preview-তে প্রয়োজনে map-এর ভেতর দিক-নিয়ন্ত্রণ। reset, speed ও Qatar polygon-এ অবস্থান সীমাবদ্ধতা পরীক্ষা।
+- [ ] **P1 · versioned playback settings।** Server থেকে timezone, speed ও freshness limit একবার নির্ধারণ করে দুই ক্লায়েন্টে একই আচরণ যাচাই।
+- [x] **P1 · Diagnostics।** তিন ভূমিকায় API health, build label, client, location permission, Operator-এর শেষ sync, কার্যকর শিফট ও playback eligibility বা বন্ধের কারণ। লোকাল Chrome-এ ready, নিয়ন্ত্রিত HTTP 503 এবং reconnect/recovery তিন ভূমিকায় যাচাই হয়েছে।
+- [ ] **P2 · signed offline snapshot।** অফলাইন ব্যবহার দরকার হলে মেয়াদযুক্ত ও সদস্যভিত্তিক signed snapshot এবং পরিবর্তন, মেয়াদোত্তীর্ণতা ও অন্য সদস্যের snapshot প্রত্যাখ্যান পরীক্ষা।
+
+[Subgraph 3 ও 4-এর বিস্তারিত](ARCHITECTURE-GAP.md)
