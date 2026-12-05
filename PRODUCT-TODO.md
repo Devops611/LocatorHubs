@@ -88,3 +88,15 @@
 - [ ] **P2 · signed offline snapshot।** অফলাইন ব্যবহার দরকার হলে মেয়াদযুক্ত ও সদস্যভিত্তিক signed snapshot এবং পরিবর্তন, মেয়াদোত্তীর্ণতা ও অন্য সদস্যের snapshot প্রত্যাখ্যান পরীক্ষা।
 
 [Subgraph 3 ও 4-এর বিস্তারিত](ARCHITECTURE-GAP.md)
+
+- [ ] **VPS Diagnostics ভূমিকা অনুযায়ী যাচাই।** ৬ ডিসেম্বর ২০২৬-এ Operator সেশনে API Ready, server build b90d8b2, Web browser, location permission Ask on use, last operator sync ০১:৫০:০২ কাতার সময়, Doha Test Shift এবং Route available for playback দেখা গেছে। Manager এবং Super Admin-এর VPS সেশন যাচাই বাকি। তিন ভূমিকায় লোকাল Chrome পরীক্ষা আগেই পাস করেছে।
+
+## Subgraph 5 ও 6-এর Runtime ও গোপনীয়তা
+
+- [x] AnyDoor-এর নিজস্ব map simulation-এ কাতার boundary, সক্রিয় শিফট, লাইসেন্স ও Pause/Resume বিধি বহাল। VPS-এ marker movement ও Pause/Resume পর্যবেক্ষণ হয়েছে।
+- [x] Operator সর্বশেষ শেয়ার করা GPS check-in প্রত্যাহার করতে পারেন। নিশ্চিত করার আগে Keep check-in আছে। সার্ভার শুধু অনুরোধকারী Operator-এর নিজের নির্দিষ্ট রিডিং সরায়। লোকাল Chrome-এ নিশ্চিত প্রত্যাহারের পর Manager-এর তালিকা থেকে রিডিং সরে যাওয়া যাচাই হয়েছে। API-তে stale record ও manager withdrawal প্রত্যাখ্যানও পাস।
+- [ ] **P0 · VPS গোপনীয়তা পরীক্ষা।** একই প্রতিষ্ঠানে GPS share, Manager-এর প্রদর্শন, তারপর Operator withdrawal ও Manager refresh-এ রিডিং সরে যাওয়া পরীক্ষা।
+- [ ] **P0 · বাস্তব ডিভাইস।** একই ফোনে Qatar SIM ও Wi-Fi দিয়ে HTTPS heartbeat। Android ও Chrome-এ AnyDoor marker-এর অবস্থান ও সময় তুলনা।
+- [ ] **P1 · config contract।** Server time, assignment, expiry ও route geometry দিয়ে একই preview state। Offline অধিকার প্রমাণিত হলে সীমিত signed snapshot ডিজাইন ও পরীক্ষা।
+
+[Subgraph 5 ও 6-এর বিস্তারিত](ARCHITECTURE-GAP.md)

@@ -19,6 +19,7 @@ export default function GpsCheckIn({api,run,refresh,busy,latest}){
   const [sample,setSample]=useState(null);
   const [reading,setReading]=useState(false);
   const [message,setMessage]=useState('');
+  const [withdrawalTarget,setWithdrawalTarget]=useState(null);
   function capture(){
     setSample(null);
     setMessage('');
@@ -42,7 +43,20 @@ export default function GpsCheckIn({api,run,refresh,busy,latest}){
   }
   return <section aria-label="GPS check-in"><h2>GPS check-in</h2>
     <p>Review one location reading and share it with your organization’s managers.</p>
-    {latest&&<div className="my-3"><strong>Last shared check-in</strong><Reading reading={latest}/></div>}
+    {latest&&<div className="my-3"><strong>Last shared check-in</strong><Reading reading={latest}/>
+      {withdrawalTarget===latest.received_at?<div className="mt-2">
+        <p>Remove this reading from your organization’s GPS check-ins?</p>
+        <div className="flex flex-wrap gap-2 mt-2">
+          <button disabled={busy} onClick={()=>run(async()=>{
+            await api('check-ins/withdraw',{received_at:withdrawalTarget});
+            setWithdrawalTarget(null);
+            setMessage('Shared check-in withdrawn.');
+            await refresh();
+          })}>Confirm withdrawal</button>
+          <button disabled={busy} onClick={()=>setWithdrawalTarget(null)}>Keep check-in</button>
+        </div>
+      </div>:<button disabled={busy} className="mt-2" onClick={()=>setWithdrawalTarget(latest.received_at)}>Withdraw shared check-in</button>}
+    </div>}
     {message&&<p role="status">{message}</p>}
     {sample?<div className="mt-3"><strong>Preview · not shared yet</strong><Reading reading={sample}/>
       <div className="flex flex-wrap gap-2 mt-2">

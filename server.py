@@ -186,6 +186,23 @@ def check_in(data: GpsCheckIn, user=Depends(signed_in)):
     return row
 
 
+class CheckInWithdrawal(BaseModel):
+    received_at: AwareDatetime
+
+
+@app.post("/api/check-ins/withdraw")
+def withdraw_check_in(data: CheckInWithdrawal, user=Depends(signed_in)):
+    if user["role"] != "operator":
+        raise HTTPException(403, "Operator access required")
+    with connect() as db:
+        row = db.execute("""DELETE FROM gps_checkins
+            WHERE org=%s AND member=%s AND received_at=%s RETURNING member""",
+            (user["org"], user["id"], data.received_at)).fetchone()
+        if not row:
+            raise HTTPException(409, "The check-in changed. Refresh before withdrawing it.")
+    return {"ok": True}
+
+
 @app.get("/api/board")
 def board(user=Depends(signed_in)):
     with connect() as db:

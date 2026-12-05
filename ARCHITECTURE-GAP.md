@@ -43,6 +43,16 @@
 | Root Commands & SELinux Guard | বর্তমান Android ক্লায়েন্ট সাধারণ HTTPS WebView ও foreground location permission দিয়ে কাজ করে। app-level simulation-এর জন্য root dependency নেই | Supported Android version, location permission ও WebView readiness দেখানো। এই অ্যাপের রিলিজ শর্তে system-wide location পরিবর্তন বা root/SELinux অপারেশন অন্তর্ভুক্ত করা হয়নি |
 | Environment & Risk Status | `/api/health` PostgreSQL ও Redis পরীক্ষা করে। পোর্টাল license expiry, শেষ sync, GPS permission error ও Last contact দেখায় | সাধারণ Diagnostics পেজে build version, API reachability, last sync, active assignment ও স্থগিত হওয়ার কারণ দেখানো। ডায়াগনস্টিকসে টোকেন বা GPS রিডিং প্রকাশ না পাওয়ার পরীক্ষা |
 
+## Subgraph 5 ও 6 · Runtime এবং লোকেশন গোপনীয়তা
+
+| ডায়াগ্রামের অংশ | বর্তমান সোর্স ও বাস্তবায়নের সিদ্ধান্ত |
+|---|---|
+| Hook dispatcher, system location hooks, direct pump ও app/step hooks | AnyDoor-এর নিজস্ব map marker, operator shift ও entitlement-এর মধ্যে পরীক্ষার পরিধি। উদাহরণ রুট নিজস্ব renderer-এ চলে। সিস্টেমব্যাপী লোকেশন, অন্য অ্যাপের সংকেত বা step counter পরিবর্তনের মডিউল নেই। |
+| Runtime state ও signed snapshot | FastAPI লাইসেন্স ও প্রতিষ্ঠানের অনুমতি যাচাই করে। React সক্রিয় শিফট, বিরতি, শেষ sync ও route interpolation পরিচালনা করে। API সংরক্ষণের আগে WGS-84 রুট কাতার polygon দিয়ে যাচাই করে। অফলাইন দরকার হলে নিজের ক্লায়েন্টে স্বল্পমেয়াদি signed assignment snapshot পরীক্ষা করা হবে। |
+| Telecom ও Bluetooth privacy | বর্তমান অ্যাপের foreground location permission এবং স্পষ্ট GPS share প্রবাহ ব্যবহারকারীর নিয়ন্ত্রণে। অপারেটর সর্বশেষ শেয়ার করা রিডিং প্রত্যাহার করতে পারেন। Heartbeat-এ সময় সেভ হয়। |
+
+গ্রহণযোগ্যতার পরবর্তী পরীক্ষা হলো একই ফোনে Qatar SIM ও Wi-Fi দিয়ে HTTPS heartbeat, তারপর Manager-এর GPS পেজে শেয়ার ও প্রত্যাহারের ফল মিলানো। সিমুলেশন ও GPS check-in আলাদা স্টেট।
+
 ## বর্তমান ডেটা প্রবাহ
 
 ```mermaid
