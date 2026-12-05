@@ -1,0 +1,30 @@
+import RoutePreview from './RoutePreview.jsx';
+import places from './places.json';
+import React,{useState} from 'react';
+export default function Fleet({board,api,run,refresh,busy}){
+  const [preview,setPreview]=useState(null);
+  const selected=board.presets.find(p=>p.id===preview);
+  const [token,setToken]=useState('');
+  const [pairing,setPairing]=useState('');
+  const [query,setQuery]=useState('');
+  const term=query.trim().toLowerCase();
+  const matches=term?places.filter(([en,ar,,,local])=>[en,ar,local].some(name=>name.toLowerCase().includes(term))).slice(0,30):[];
+  function submit(e,task){
+    e.preventDefault();const form=e.currentTarget, data=Object.fromEntries(new FormData(form));
+    run(async()=>{await task(data);await refresh();form.reset()})
+  }
+  return <><section><h2>Team overview</h2><p>{board.members.length} members · {board.shifts.length} recurring shifts · {board.licenses.length} licenses · {board.devices.length} registered devices</p></section>
+  <section><h2>Places and routes</h2><label>Find a place in English or Arabic<input type="search" value={query} onChange={e=>setQuery(e.target.value)}/></label>{query&&<ul>{matches.length?matches.map(([en,ar,lat,lon])=><li key={en+lat+lon}><a className="underline" href={`https://www.openstreetmap.org/?mlat=${lat}&mlon=${lon}#map=13/${lat}/${lon}`} target="_blank" rel="noreferrer">{en}{ar && " · "+ar}</a> · {lat}, {lon}</li>):<li>No matching place in the local directory</li>}</ul>}{board.presets.map(p=><article key={p.id}><strong>{p.name}</strong> <button onClick={()=>setPreview(p.id)}>Preview {p.name}</button><p>{p.points.map(pt=>pt.join(', ')).join(' → ')}</p></article>)}
+  <form className="grid gap-3" onSubmit={e=>submit(e,d=>{const points=d.points.trim().split(/\r?\n/).map(line=>{const parts=line.split(',');if(parts.length!==2||parts.some(p=>!p.trim()||!Number.isFinite(Number(p))))throw new Error('Enter latitude, longitude on each line.');return parts.map(Number)});return api('presets',{name:d.name,points})})}><small>Place names from GeoNames (CC BY 4.0). Boundary from OpenStreetMap contributors via geoBoundaries (ODbL).</small><label>Preset name<input name="name" required maxLength="120"/></label><label>Waypoints (latitude, longitude per line)<textarea name="points" className="border rounded p-2" placeholder="25.2854, 51.5310" required/></label><button disabled={busy}>Save preset</button></form></section>
+  {selected&&<RoutePreview key={selected.id} preset={selected}/>}
+  <section><h2>Paid plan</h2><p>{board.paid_plan ? board.paid_plan.seats+" member seats · "+board.paid_plan.devices_per_member+" devices per member · expires "+board.paid_plan.expires : "No paid plan assigned"}</p>
+  {board.role==="super_admin"&&<form className="grid gap-3" onSubmit={e=>submit(e,d=>api("plan",{seats:Number(d.seats),devices_per_member:Number(d.devices),expires:d.expires}))}><label>Purchased member seats<input name="seats" type="number" min="1" max="100000" required/></label><label>Devices per member<input name="devices" type="number" min="1" max="1000" required/></label><label>Plan expiry<input name="expires" type="date" required/></label><button disabled={busy}>Save paid plan</button></form>}</section>
+  <section><h2>Licenses</h2><form className="grid gap-3 sm:grid-cols-2" onSubmit={e=>submit(e,d=>api('licenses',{...d,member:Number(d.member),seats:Number(d.seats)}))}><label>License name<input name="name" required maxLength="120"/></label><label>Team member<select name="member">{board.members.map(m=><option key={m.id} value={m.id}>{m.email}</option>)}</select></label><label>Expiry date<input type="date" name="expires" required/></label><label>Device limit<input type="number" name="seats" defaultValue="1" min="1" max="1000" required/></label><button disabled={busy}>Issue license</button></form>
+  {board.licenses.map(l=><article key={l.id}><strong>{l.name}</strong> · Expires {l.expires} · {l.seats} seats {l.revoked?'· Revoked':<><button className="ml-3" disabled={busy} onClick={()=>{if(window.confirm('Revoke '+l.name+' and disable its devices?'))run(async()=>{await api('licenses/'+l.id+'/revoke',{});await refresh()})}}>Revoke</button><form className="flex flex-wrap gap-2 items-end" onSubmit={e=>submit(e,async d=>setToken((await api('licenses/'+l.id+'/devices',d)).token))}><label>Device name<input name="name" required maxLength="100"/></label><button disabled={busy}>Register device</button><button type="button" disabled={busy} onClick={e=>{
+    const name=new FormData(e.currentTarget.form).get("name");
+    if(!e.currentTarget.form.reportValidity())return;
+    run(async()=>setPairing((await api("licenses/"+l.id+"/pairing",{name})).code));
+  }}>Create phone code</button></form></>}</article>)}
+  {pairing&&<article><label>One-time phone code · expires in 10 minutes<input readOnly value={pairing}/></label><button onClick={()=>setPairing("")}>Dismiss code</button></article>}{token&&<article><label>New device credential · copy once<input readOnly value={token}/></label><button onClick={()=>setToken('')}>Dismiss credential</button></article>}</section>
+  <section><h2>Devices</h2><button disabled={busy} onClick={()=>run(refresh)}>Refresh device status</button>{board.devices.length?board.devices.map(d=><article key={d.id}><strong>{d.name}</strong> · {d.license} · {d.seen?'Last contact '+new Date(d.seen).toLocaleString('en-GB',{timeZone:'Asia/Qatar'}):'Awaiting first heartbeat'}</article>):'No devices registered'}</section></>
+}

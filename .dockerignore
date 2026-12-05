@@ -1,0 +1,10 @@
+*
+!ui/
+!ui/**
+!server.py
+!schema.sql
+ui/node_modules/
+!fleet.py
+!fleet.sql
+!data/
+!data/qatar.geojson

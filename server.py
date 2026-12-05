@@ -1,0 +1,215 @@
+from contextlib import asynccontextmanager
+from datetime import time
+from getpass import getpass
+from hashlib import sha256
+import os
+import secrets
+import sys
+
+import psycopg
+from psycopg.rows import dict_row
+from redis import Redis
+from redis.backoff import NoBackoff
+from redis.retry import Retry
+from redis.exceptions import ConnectionError as CacheUnavailable, TimeoutError as CacheTimeout
+from fastapi.responses import JSONResponse
+from argon2 import PasswordHasher
+from argon2.exceptions import VerifyMismatchError
+from fastapi import FastAPI, Depends, HTTPException, Request, Response
+from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel, Field
+
+cache = Redis(host="cache", decode_responses=True, socket_timeout=3, socket_connect_timeout=2, health_check_interval=30, retry=Retry(NoBackoff(), 0))
+hasher = PasswordHasher()
+dummy = hasher.hash(secrets.token_urlsafe(32))
+
+
+def connect():
+    return psycopg.connect(row_factory=dict_row, connect_timeout=3, options="-c statement_timeout=10000 -c lock_timeout=5000")
+
+
+@asynccontextmanager
+async def lifespan(app):
+    with connect() as db:
+        db.execute(open("schema.sql", encoding="utf-8").read())
+        db.execute(open("fleet.sql", encoding="utf-8").read())
+    yield
+
+
+app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
+
+
+@app.exception_handler(CacheTimeout)
+@app.exception_handler(CacheUnavailable)
+@app.exception_handler(psycopg.OperationalError)
+async def dependency_unavailable(req: Request, exc: Exception):
+    return JSONResponse({"detail":"Service temporarily unavailable. Please retry."},status_code=503,headers={"Retry-After":"3"})
+
+
+@app.middleware("http")
+async def origin_guard(req: Request, call_next):
+    if req.method not in ("GET", "HEAD") and req.url.path != "/api/device/heartbeat" and req.headers.get("origin") != "https://" + os.environ["PORTAL_DOMAIN"]:
+        return Response(status_code=403)
+    return await call_next(req)
+
+
+class Login(BaseModel):
+    email: str = Field(max_length=254)
+    password: str = Field(max_length=256)
+
+
+class Shift(BaseModel):
+    name: str = Field(min_length=1, max_length=120)
+    days: list[int] = Field(min_length=1, max_length=7)
+    starts: time
+    ends: time
+    member: int | None = None
+    locked: bool = False
+    preset: int | None = None
+
+
+def session(req: Request):
+    return "session:" + sha256(req.cookies.get("portal", "").encode()).hexdigest()
+
+
+def signed_in(req: Request):
+    uid = cache.get(session(req))
+    if uid:
+        with connect() as db:
+            row = db.execute("SELECT id,org,email,role FROM members WHERE id=%s", (uid,)).fetchone()
+            if row:
+                scope = req.headers.get("x-organization")
+                if scope and row["role"] == "super_admin":
+                    if not scope.isdecimal() or len(scope)>18 or not db.execute("SELECT id FROM organizations WHERE id=%s",(int(scope),)).fetchone():
+                        raise HTTPException(422,"Unknown organization")
+                    row["org"] = int(scope)
+                return row
+    raise HTTPException(401, "Sign in to continue")
+
+
+def manager(user=Depends(signed_in)):
+    if user["role"] == "operator":
+        raise HTTPException(403,"Manager access required")
+    return user
+
+
+@app.post("/api/shifts/{shift_id}/pause")
+def pause_shift(shift_id:int,user=Depends(signed_in)):
+    if user["role"] != "operator":
+        raise HTTPException(403,"Operator access required")
+    with connect() as db:
+        assignment = db.execute("SELECT locked FROM shifts WHERE id=%s AND org=%s AND (member IS NULL OR member=%s) FOR UPDATE",(shift_id,user["org"],user["id"])).fetchone()
+        if not assignment:
+            raise HTTPException(404,"Shift not found")
+        if assignment["locked"]:
+            raise HTTPException(403,"Manager locked this assignment")
+        db.execute("INSERT INTO shift_pauses(shift,member,until_time) VALUES(%s,%s,now()+interval '30 minutes') ON CONFLICT(shift,member) DO UPDATE SET until_time=excluded.until_time",(shift_id,user["id"]))
+        db.execute("INSERT INTO audit(org,actor,action,shift) VALUES(%s,%s,%s,%s)",(user["org"],user["id"],"Paused own assignment for 30 minutes",shift_id))
+    return {"ok":True}
+
+
+@app.post("/api/login")
+def login(data: Login, res: Response):
+    email = data.email.strip().lower()
+    key = "attempt:" + sha256(email.encode()).hexdigest()
+    attempts = cache.eval("local n=redis.call('incr',KEYS[1]); if n==1 then redis.call('expire',KEYS[1],300) end; return n", 1, key)
+    if attempts > 8:
+        raise HTTPException(429, "Try again in five minutes")
+    with connect() as db:
+        row = db.execute("SELECT * FROM members WHERE email=%s", (email,)).fetchone()
+    try:
+        hasher.verify(row["password"] if row else dummy, data.password)
+    except VerifyMismatchError:
+        raise HTTPException(401, "Invalid credentials")
+    if not row:
+        raise HTTPException(401, "Invalid credentials")
+    token = secrets.token_urlsafe(32)
+    cache.setex("session:" + sha256(token.encode()).hexdigest(), 28800, row["id"])
+    res.set_cookie("portal", token, max_age=28800, httponly=True, secure=True, samesite="strict")
+    return {"ok": True}
+
+
+@app.post("/api/logout")
+def logout(req: Request, res: Response):
+    cache.delete(session(req))
+    res.delete_cookie("portal", secure=True, httponly=True, samesite="strict")
+    return {"ok": True}
+
+
+@app.get("/api/health")
+def health():
+    with connect() as db:
+        db.execute("SELECT 1")
+    cache.ping()
+    return {"status":"ready"}
+
+
+@app.get("/api/board")
+def board(user=Depends(signed_in)):
+    with connect() as db:
+        if user["role"] == "operator":
+            scope = (user["id"],user["org"],user["id"])
+            shifts = db.execute("""SELECT s.id,s.name,s.locked,s.days,s.starts,s.ends,s.member,s.preset,
+                    CASE WHEN NOT s.locked THEN p.until_time END AS resume_at,
+                    CASE WHEN NOT s.locked AND p.until_time>now() THEN p.until_time END AS paused_until
+                FROM shifts s LEFT JOIN shift_pauses p ON p.shift=s.id AND p.member=%s
+                WHERE s.org=%s AND (s.member IS NULL OR s.member=%s)
+                ORDER BY s.member NULLS LAST,s.id""",scope).fetchall()
+            entitlement = db.execute("""SELECT now() AS server_now,
+                    (SELECT (least(max(l.expires),p.expires)+1)::timestamp AT TIME ZONE 'Asia/Qatar'
+                     FROM licenses l JOIN paid_plans p ON p.org=l.org
+                     WHERE l.org=%s AND l.member=%s AND NOT l.revoked
+                     GROUP BY p.expires) AS expires_at""",(user["org"],user["id"])).fetchone()
+            routes = []
+            if entitlement["expires_at"] and entitlement["expires_at"] > entitlement["server_now"]:
+                routes = db.execute("""SELECT r.id,r.name,r.points FROM presets r WHERE r.org=%s
+                    AND EXISTS(SELECT 1 FROM shifts s WHERE s.org=r.org AND s.preset=r.id
+                    AND (s.member=%s OR s.member IS NULL))""",(user["org"],user["id"])).fetchall()
+            return {"role":"operator","shifts":shifts,"routes":routes,**entitlement}
+        def rows(sql):
+            return db.execute(sql, (user["org"],)).fetchall()
+        return {"paid_plan": db.execute("SELECT seats,devices_per_member,expires FROM paid_plans WHERE org=%s",(user["org"],)).fetchone(), "role": user["role"], "organization": user["org"], "organizations": db.execute("SELECT id,name FROM organizations ORDER BY name").fetchall() if user["role"]=="super_admin" else [], "members": rows("SELECT id,email FROM members WHERE org=%s ORDER BY email"),
+                "presets": rows("SELECT id,name,points FROM presets WHERE org=%s ORDER BY name"),
+                "licenses": rows("SELECT * FROM licenses WHERE org=%s ORDER BY id DESC"),
+                "devices": rows("SELECT d.id,d.name,d.seen,l.name AS license FROM devices d JOIN licenses l ON l.id=d.license WHERE l.org=%s ORDER BY d.id"),
+                "shifts": rows("SELECT * FROM shifts WHERE org=%s ORDER BY starts,id"),
+                "audit": rows("SELECT a.action,a.shift,a.happened,m.email FROM audit a JOIN members m ON m.id=a.actor WHERE a.org=%s ORDER BY a.id DESC LIMIT 50")}
+
+
+@app.post("/api/shifts/{shift_id}/update")
+@app.post("/api/shifts", status_code=201)
+def create_shift(s: Shift, user=Depends(manager), shift_id: int | None = None):
+    if not s.name.strip() or s.starts == s.ends or any(d < 1 or d > 7 for d in s.days):
+        raise HTTPException(422, "Check shift name, weekdays and times")
+    with connect() as db:
+        if s.member is not None and not db.execute("SELECT id FROM members WHERE org=%s AND id=%s", (user["org"], s.member)).fetchone():
+            raise HTTPException(422, "Unknown team member")
+        if s.preset is not None and not db.execute("SELECT id FROM presets WHERE org=%s AND id=%s",(user["org"],s.preset)).fetchone():
+            raise HTTPException(422,"Unknown preset")
+        values = (s.member,s.name.strip(),sorted(set(s.days)),s.starts,s.ends,s.locked,s.preset)
+        if shift_id is None:
+            row = db.execute("INSERT INTO shifts(member,name,days,starts,ends,locked,preset,org) VALUES(%s,%s,%s,%s,%s,%s,%s,%s) RETURNING id",values+(user["org"],)).fetchone()
+            action = "Created shift"
+        else:
+            row = db.execute("UPDATE shifts SET member=%s,name=%s,days=%s,starts=%s,ends=%s,locked=%s,preset=%s WHERE org=%s AND id=%s RETURNING id",values+(user["org"],shift_id)).fetchone()
+            if not row:
+                raise HTTPException(404,"Shift not found")
+            action = "Updated shift"
+        db.execute("INSERT INTO audit(org,actor,action,shift) VALUES(%s,%s,%s,%s)",(user["org"],user["id"],action,row["id"]))
+    return row
+
+
+from fleet import install
+install(app, connect, manager, signed_in)
+
+app.mount("/", StaticFiles(directory="public", html=True), name="ui")
+
+
+if __name__ == "__main__":
+    org, email, role = sys.argv[1:]
+    password = getpass("New password: ")
+    if len(password) < 14 or len(password) > 256:
+        sys.exit("Use 14 to 256 characters")
+    with connect() as db:
+        team = db.execute("INSERT INTO organizations(name) VALUES(%s) ON CONFLICT(name) DO UPDATE SET name=excluded.name RETURNING id", (org,)).fetchone()
+        db.execute("INSERT INTO members(org,email,password,role) VALUES(%s,%s,%s,%s)", (team["id"], email.strip().lower(), hasher.hash(password), role))
