@@ -278,7 +278,7 @@ def create_shift(s: Shift, user=Depends(manager), shift_id: int | None = None):
 
 
 from fleet import install
-install(app, connect, manager, signed_in)
+install(app, connect, manager, signed_in, cache)
 
 app.mount("/", StaticFiles(directory="public", html=True), name="ui")
 
@@ -291,3 +291,5 @@ if __name__ == "__main__":
     with connect() as db:
         team = db.execute("INSERT INTO organizations(name) VALUES(%s) ON CONFLICT(name) DO UPDATE SET name=excluded.name RETURNING id", (org,)).fetchone()
         db.execute("INSERT INTO members(org,email,password,role) VALUES(%s,%s,%s,%s)", (team["id"], email.strip().lower(), hasher.hash(password), role))
+
+

@@ -123,3 +123,10 @@
 - [ ] **P2 · Offline প্রয়োজন মূল্যায়ন।** প্রয়োজন নিশ্চিত হলে সীমিত মেয়াদের signed assignment এবং reboot, অন্য device, expiry ও revocation আচরণের স্পেসিফিকেশন।
 
 বর্তমান বাস্তবায়ন ও গ্রহণযোগ্যতার শর্ত [ARCHITECTURE-GAP.md](ARCHITECTURE-GAP.md)-তে আছে।
+
+## Consent-based Live GPS
+
+- [x] Paired Android app-এ Operator-এর স্পষ্ট Start/Stop। Foreground ছাড়লে sharing থামে। Endpoint প্রতি reading-এ device credential, Operator, প্রতিষ্ঠান ও সক্রিয় entitlement যাচাই করে।
+- [x] Manager-এর Map view-এ live phone selector, marker, accuracy ও Qatar capture time। Stop সফল হলে Redis থেকে reading সরানো হয়। সংযোগ বিচ্ছিন্ন হলে সর্বশেষ গৃহীত reading ৪৫ সেকেন্ডের মধ্যে expire হয়। Heartbeat এবং manually shared GPS check-in আলাদা থাকে।
+- [x] লোকাল HTTPS staging-এ Chrome Android user agent ও নিয়ন্ত্রিত geolocation দিয়ে consent-এর আগের blank state, একই paired row-তে দুটি reading ও marker movement, Operator-এর read প্রত্যাখ্যান, Stop-এর পর marker ছাড়া heartbeat, pairing replay rejection এবং device revoke পাস।
+- [ ] নতুন build VPS-এ প্রয়োগ করে বাস্তব Android ফোনে Wi-Fi ও Qatar mobile data-তে একই device selector, নতুন অবস্থান, accuracy ও Qatar capture time মিলানো। Network switch-এ অ্যাপ foreground হারালে আবার Start করতে হবে। বর্তমান পরিবেশে ফোন ADB-তে সংযুক্ত ছিল না।

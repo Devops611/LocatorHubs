@@ -1,4 +1,4 @@
-from datetime import date
+from datetime import date, datetime, timedelta, timezone
 from hashlib import sha256
 import secrets
 import json
@@ -11,7 +11,7 @@ boundary = unary_union([shape(feature["geometry"]) for feature in features])
 
 from fastapi import Depends, HTTPException, Header, Request, Response
 from psycopg.types.json import Jsonb
-from pydantic import BaseModel, Field
+from pydantic import AwareDatetime, BaseModel, Field
 
 
 class Preset(BaseModel):
@@ -40,7 +40,18 @@ class Device(BaseModel):
     name: str = Field(min_length=1,max_length=100)
 
 
-def install(app, connect, manager, signed_in):
+class LiveSession(BaseModel):
+    session: str = Field(min_length=32,max_length=64)
+
+
+class LiveReading(LiveSession):
+    latitude: float = Field(ge=-90,le=90)
+    longitude: float = Field(ge=-180,le=180)
+    accuracy_m: float = Field(ge=0,le=100000)
+    captured_at: AwareDatetime
+
+
+def install(app, connect, manager, signed_in, cache):
     def record(db,user,action):
         db.execute("INSERT INTO audit(org,actor,action) VALUES(%s,%s,%s)",(user["org"],user["id"],action))
 
@@ -176,6 +187,77 @@ def install(app, connect, manager, signed_in):
         if not token or user["role"]!="operator":
             raise HTTPException(403,"Connect this phone first")
         return touch(token,user["id"],user["org"])
+
+    def live_device(req, user, *, stopping=False):
+        token = req.cookies.get("phone")
+        if not token or user["role"] != "operator":
+            raise HTTPException(403, "Connect this phone first")
+        with connect() as db:
+            row = db.execute("""SELECT d.id FROM devices d
+                JOIN licenses l ON l.id=d.license LEFT JOIN paid_plans p ON p.org=l.org
+                WHERE d.secret_hash=%s AND l.org=%s AND l.member=%s
+                AND (%s OR (NOT d.revoked AND NOT l.revoked AND
+                    p.expires >= (now() AT TIME ZONE 'Asia/Qatar')::date AND
+                    l.expires >= (now() AT TIME ZONE 'Asia/Qatar')::date))""",
+                (sha256(token.encode()).hexdigest(), user["org"], user["id"], stopping)).fetchone()
+        if not row:
+            raise HTTPException(403, "Device access denied")
+        return f"live-gps:{row['id']}"
+
+    @app.post("/api/device/app-heartbeat/live/start")
+    def live_start(req: Request, user=Depends(signed_in)):
+        key = live_device(req, user)
+        session = secrets.token_urlsafe(32)
+        cache.setex(key, 60, json.dumps({"session": session}))
+        return {"session": session}
+
+    @app.post("/api/device/app-heartbeat/live/sample")
+    def live_sample(data: LiveReading, req: Request, user=Depends(signed_in)):
+        age = datetime.now(timezone.utc) - data.captured_at
+        if not timedelta(seconds=-10) <= age <= timedelta(seconds=30):
+            raise HTTPException(422, "Get a fresh location reading")
+        key = live_device(req, user)
+        sample = data.model_dump(mode="json", exclude={"session"})
+        sample["captured_at"] = data.captured_at.astimezone(timezone.utc).isoformat(timespec="microseconds")
+        result = cache.eval("""local value = redis.call('GET', KEYS[1])
+            if not value then return 0 end
+            local state = cjson.decode(value)
+            if state.session ~= ARGV[1] then return 0 end
+            local sample = cjson.decode(ARGV[2])
+            if state.sample and state.sample.captured_at >= sample.captured_at then return 2 end
+            state.sample = sample
+            redis.call('SETEX', KEYS[1], 45, cjson.encode(state))
+            return 1""", 1, key, data.session, json.dumps(sample))
+        if not result:
+            raise HTTPException(409, "Live sharing expired. Start again.")
+        return {"ok": True}
+
+    @app.post("/api/device/app-heartbeat/live/stop")
+    def live_stop(data: LiveSession, req: Request, user=Depends(signed_in)):
+        key = live_device(req, user, stopping=True)
+        cache.eval("""local value = redis.call('GET', KEYS[1])
+            if value and cjson.decode(value).session == ARGV[1] then redis.call('DEL', KEYS[1]) end""",
+            1, key, data.session)
+        return {"ok": True}
+
+    @app.get("/api/live-gps")
+    def live_map(user=Depends(signed_in)):
+        if user["role"] != "manager":
+            raise HTTPException(403, "Manager access required")
+        with connect() as db:
+            devices = db.execute("""SELECT d.id,d.name,m.email FROM devices d
+                JOIN licenses l ON l.id=d.license JOIN members m ON m.id=l.member
+                JOIN paid_plans p ON p.org=l.org WHERE l.org=%s AND NOT d.revoked AND NOT l.revoked
+                AND least(p.expires,l.expires)>=(now() AT TIME ZONE 'Asia/Qatar')::date
+                ORDER BY d.id""", (user["org"],)).fetchall()
+        if not devices:
+            return []
+        values = cache.mget([f"live-gps:{device['id']}" for device in devices])
+        readings = []
+        for device, value in zip(devices, values):
+            if value and (sample := json.loads(value).get("sample")):
+                readings.append({**device, **sample})
+        return readings
 
     @app.post("/api/device/heartbeat")
     def heartbeat(authorization:str=Header(max_length=256)):

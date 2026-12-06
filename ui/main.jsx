@@ -11,9 +11,9 @@ import {createRoot} from 'react-dom/client';
 
 const weekdays=['Monday','Tuesday','Wednesday','Thursday','Friday','Saturday','Sunday'];
 let organization="";
-async function api(path,data){
+async function api(path,data,{keepalive=false,signal}={}){
   const requestedAt=performance.now();
-  const response=await fetch('/api/'+path,{method:data?'POST':'GET',headers:{'Content-Type':'application/json','X-Organization':organization},body:data?JSON.stringify(data):undefined});
+  const response=await fetch('/api/'+path,{method:data?'POST':'GET',headers:{'Content-Type':'application/json','X-Organization':organization},body:data?JSON.stringify(data):undefined,keepalive,signal});
   if(!response.ok){
     const body=await response.json().catch(()=>({}));
     throw Object.assign(new Error(typeof body.detail==='string'?body.detail:'Please check your entries and try again.'),{status:response.status});
@@ -82,7 +82,7 @@ function App(){
     </>}
     {page==="diagnostics"&&<Diagnostics {...{board,api}}/>}
     {page==="check-ins"&&<TeamCheckIns checkIns={board.check_ins} refresh={()=>run(refresh)} busy={busy}/>}
-    {page==="map"&&<MapView key={board.organization||board.email} routes={board.role==="operator"?board.routes:board.presets} operator={board.role==="operator"}/>}
+    {page==="map"&&<MapView key={board.organization||board.email} routes={board.role==="operator"?board.routes:board.presets} operator={board.role==="operator"} liveApi={board.role==="manager"?api:null}/>}
   </PortalShell>;
 }
 createRoot(document.getElementById('root')).render(<App/>);

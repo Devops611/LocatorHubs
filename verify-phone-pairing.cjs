@@ -59,6 +59,31 @@ const demo=JSON.parse(fs.readFileSync(process.argv[2],'utf8').replace(/^\uFEFF/,
     const replay=await operator.evaluate(async code=>(await fetch('/api/device/connect',
       {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({code})})).status,code);
     assert.equal(replay,403);
+    if(!androidPage){
+      await operator.context().grantPermissions(['geolocation']);
+      await operator.context().setGeolocation({latitude:25.28541,longitude:51.53101,accuracy:9});
+      await nav.getByRole('link',{name:'Map view'}).click();
+      const liveMap=manager.getByRole('region',{name:'Live phone locations'});
+      const marker=liveMap.getByTestId('live-gps-marker');
+      await liveMap.getByText('No phones are sharing live GPS.').waitFor();
+      await operator.getByRole('button',{name:'Start live GPS'}).click();
+      await marker.waitFor({timeout:15000});
+      await liveMap.getByText(/25\.28541, 51\.53101 · ±9 m/).waitFor();
+      const deviceId=await marker.getAttribute('data-device');
+      const x=await marker.getAttribute('cx');
+      await operator.context().setGeolocation({latitude:25.28544,longitude:51.53110,accuracy:11});
+      await liveMap.getByText(/25\.28544, 51\.53110 · ±11 m/).waitFor({timeout:18000});
+      assert.equal(await marker.getAttribute('data-device'),deviceId);
+      assert.notEqual(await marker.getAttribute('cx'),x);
+      const restricted=await operator.evaluate(async ()=>(await fetch('/api/live-gps')).status);
+      assert.equal(restricted,403);
+      await operator.getByRole('button',{name:'Stop live GPS'}).click();
+      await marker.waitFor({state:'detached',timeout:12000});
+      await operator.getByText(/Phone connected/).waitFor();
+      await nav.getByRole('link',{name:'Devices'}).click();
+      await device.getByText(/Last contact/).waitFor();
+      console.log('PASS: consent, same-device marker movement and accuracy, Operator read denied, Stop clears marker, heartbeat remains.');
+    }
     manager.once('dialog',dialog=>dialog.accept());
     await device.getByRole('button',{name:'Revoke device'}).click();
     await device.getByText(/Revoked/).waitFor();
@@ -69,3 +94,6 @@ const demo=JSON.parse(fs.readFileSync(process.argv[2],'utf8').replace(/^\uFEFF/,
     console.log('PASS: pairing, replay denied, two automatic heartbeats, Manager Last contact advanced, and revoked phone denied.');
   }finally{await browser.close();if(androidDevice)await androidDevice.close()}
 })().catch(error=>{console.error(error);process.exitCode=1});
+
+
+
