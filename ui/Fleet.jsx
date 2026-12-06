@@ -19,7 +19,23 @@ export default function Fleet({board,api,run,refresh,busy,page}){
   {selected&&<RoutePreview key={selected.id} preset={selected}/>}</div>
   <div hidden={page!=="licenses"}><h1>Plans and licenses</h1><section><h2>Paid plan</h2><p>{board.paid_plan ? board.paid_plan.seats+" member seats · "+board.paid_plan.devices_per_member+" devices per member · expires "+board.paid_plan.expires : "No paid plan assigned"}</p>
   {board.role==="super_admin"&&<form className="grid gap-3" onSubmit={e=>submit(e,d=>api("plan",{seats:Number(d.seats),devices_per_member:Number(d.devices),expires:d.expires}))}><label>Purchased member seats<input name="seats" type="number" min="1" max="100000" required/></label><label>Devices per member<input name="devices" type="number" min="1" max="1000" required/></label><label>Plan expiry<input name="expires" type="date" required/></label><button disabled={busy}>Save paid plan</button></form>}</section>
-  <section><h2>Licenses</h2><form className="grid gap-3 sm:grid-cols-2" onSubmit={e=>submit(e,d=>api('licenses',{...d,member:Number(d.member),seats:Number(d.seats)}))}><label>License name<input name="name" required maxLength="120"/></label><label>Team member<select name="member">{board.members.map(m=><option key={m.id} value={m.id}>{m.email}</option>)}</select></label><label>Expiry date<input type="date" name="expires" required/></label><label>Device limit<input type="number" name="seats" defaultValue="1" min="1" max="1000" required/></label><button disabled={busy}>Issue license</button></form>
+  <section><h2>QAR plan catalogue</h2>
+    {board.catalogue.map(plan=><p key={plan.code}>{plan.name} ({plan.code}) · QAR {plan.price_qar} · {plan.duration_days} days · {plan.devices_per_member} devices per member</p>)}
+    {board.role==="super_admin"&&<form className="grid gap-3" onSubmit={e=>submit(e,data=>api('v1/plans',data))}>
+      <label>Plan code<input name="code" required pattern="[A-Z0-9_]{1,50}"/></label>
+      <label>Plan name<input name="name" required maxLength="100"/></label>
+      <label>Price in QAR<input name="price_qar" type="number" step="0.01" min="0" required/></label>
+      <label>Duration in days<input name="duration_days" type="number" min="1" max="3650" required/></label>
+      <label>Catalogue device allowance<input name="devices_per_member" type="number" min="1" max="1000" required/></label>
+      <button disabled={busy}>Save catalogue entry</button>
+    </form>}
+    {board.role==="super_admin"&&board.catalogue.length>0&&<form className="grid gap-3" onSubmit={e=>submit(e,data=>api('plan',data))}>
+      <label>Catalogue plan<select name="catalogue_code">{board.catalogue.map(plan=><option key={plan.code} value={plan.code}>{plan.name}</option>)}</select></label>
+      <label>Member seats<input name="seats" type="number" min="1" max="100000" required/></label>
+      <button disabled={busy}>Activate catalogue plan</button>
+    </form>}
+  </section>
+  <section><h2>Licenses</h2><form className="grid gap-3 sm:grid-cols-2" onSubmit={e=>submit(e,d=>api('licenses',{...d,max_device_resets:d.max_device_resets===''?null:Number(d.max_device_resets),member:Number(d.member),seats:Number(d.seats)}))}><label>License name<input name="name" required maxLength="120"/></label><label>Team member<select name="member">{board.members.map(m=><option key={m.id} value={m.id}>{m.email}</option>)}</select></label><label>Expiry date<input type="date" name="expires" required/></label><label>Device limit<input type="number" name="seats" defaultValue="1" min="1" max="1000" required/></label><label>Allow personal schedules<input type="checkbox" name="allow_self_schedule" value="true"/></label><label>Replacement device limit<input type="number" min="0" max="10000" name="max_device_resets"/></label><button disabled={busy}>Issue license</button></form>
   {board.licenses.map(l=><article key={l.id}><strong>{l.name}</strong> · Expires {l.expires} · {l.seats} seats {l.revoked?'· Revoked':<><button className="ml-3" disabled={busy} onClick={()=>{if(window.confirm('Revoke '+l.name+' and disable its devices?'))run(async()=>{await api('licenses/'+l.id+'/revoke',{});await refresh()})}}>Revoke</button><form className="flex flex-wrap gap-2 items-end" onSubmit={e=>submit(e,async d=>setToken((await api('licenses/'+l.id+'/devices',d)).token))}><label>Device name<input name="name" required maxLength="100"/></label><button disabled={busy}>Register device</button><button type="button" disabled={busy} onClick={e=>{
     const name=new FormData(e.currentTarget.form).get("name");
     if(!e.currentTarget.form.reportValidity())return;

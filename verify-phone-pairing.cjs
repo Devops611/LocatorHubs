@@ -80,6 +80,15 @@ const demo=JSON.parse(fs.readFileSync(process.argv[2],'utf8').replace(/^\uFEFF/,
       await operator.getByRole('button',{name:'Stop live GPS'}).click();
       await marker.waitFor({state:'detached',timeout:12000});
       await operator.getByText(/Phone connected/).waitFor();
+      await operator.getByRole('button',{name:'Start live GPS'}).click();
+      await marker.waitFor();
+      await operator.route('**/live/stop',route=>route.abort());
+      await operator.route('**/live/sample',route=>route.abort());
+      const disconnected=Date.now();
+      await operator.reload();
+      await operator.getByRole('button',{name:'Start live GPS'}).waitFor();
+      await marker.waitFor({state:'detached',timeout:55000});
+      console.log('Lost connection: marker removed after '+(Date.now()-disconnected)+' ms; reopened app requires Start.');
       await nav.getByRole('link',{name:'Devices'}).click();
       await device.getByText(/Last contact/).waitFor();
       console.log('PASS: consent, same-device marker movement and accuracy, Operator read denied, Stop clears marker, heartbeat remains.');
@@ -94,6 +103,3 @@ const demo=JSON.parse(fs.readFileSync(process.argv[2],'utf8').replace(/^\uFEFF/,
     console.log('PASS: pairing, replay denied, two automatic heartbeats, Manager Last contact advanced, and revoked phone denied.');
   }finally{await browser.close();if(androidDevice)await androidDevice.close()}
 })().catch(error=>{console.error(error);process.exitCode=1});
-
-
-

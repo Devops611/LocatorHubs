@@ -55,7 +55,7 @@ async def dependency_unavailable(req: Request, exc: Exception):
 
 @app.middleware("http")
 async def origin_guard(req: Request, call_next):
-    if req.method not in ("GET", "HEAD") and req.url.path != "/api/device/heartbeat" and req.headers.get("origin") != "https://" + os.environ["PORTAL_DOMAIN"]:
+    if req.method not in ("GET", "HEAD") and req.url.path not in ("/api/device/heartbeat","/api/v1/client/heartbeat") and req.headers.get("origin") != "https://" + os.environ["PORTAL_DOMAIN"]:
         response = JSONResponse({"detail": "Request origin is not allowed."}, status_code=403)
     else:
         response = await call_next(req)
@@ -87,7 +87,8 @@ def signed_in(req: Request):
     uid = cache.get(session(req))
     if uid:
         with connect() as db:
-            row = db.execute("SELECT id,org,email,role FROM members WHERE id=%s", (uid,)).fetchone()
+            row = db.execute("""SELECT m.id,m.org,m.email,m.role FROM members m JOIN organizations o ON o.id=m.org
+                WHERE m.id=%s AND m.is_active AND o.status='ACTIVE'""", (uid,)).fetchone()
             if row:
                 scope = req.headers.get("x-organization")
                 if scope and row["role"] == "super_admin":
@@ -143,13 +144,16 @@ def login(data: Login, res: Response):
     if attempts > 8:
         raise HTTPException(429, "Try again in five minutes")
     with connect() as db:
-        row = db.execute("SELECT * FROM members WHERE email=%s", (email,)).fetchone()
+        row = db.execute("""SELECT m.* FROM members m JOIN organizations o ON o.id=m.org
+            WHERE m.email=%s AND m.is_active AND o.status='ACTIVE'""", (email,)).fetchone()
     try:
         hasher.verify(row["password"] if row else dummy, data.password)
     except VerifyMismatchError:
         raise HTTPException(401, "Invalid credentials")
     if not row:
         raise HTTPException(401, "Invalid credentials")
+    with connect() as db:
+        db.execute("UPDATE members SET last_login_at=now() WHERE id=%s",(row["id"],))
     token = secrets.token_urlsafe(32)
     cache.setex("session:" + sha256(token.encode()).hexdigest(), 28800, row["id"])
     res.set_cookie("portal", token, max_age=28800, httponly=True, secure=True, samesite="strict")
@@ -243,7 +247,7 @@ def board(user=Depends(signed_in)):
             return {"role":"operator","shifts":shifts,"routes":routes,"last_checkin":last_checkin,**entitlement,**profile}
         def rows(sql):
             return db.execute(sql, (user["org"],)).fetchall()
-        return {**profile, "paid_plan": db.execute("SELECT seats,devices_per_member,expires FROM paid_plans WHERE org=%s",(user["org"],)).fetchone(), "role": user["role"], "organization": user["org"], "organizations": db.execute("SELECT id,name FROM organizations ORDER BY name").fetchall() if user["role"]=="super_admin" else [], "members": rows("SELECT id,email FROM members WHERE org=%s ORDER BY email"),
+        return {**profile, "catalogue": db.execute("SELECT * FROM subscription_plans ORDER BY code").fetchall(), "paid_plan": db.execute("SELECT seats,devices_per_member,expires,catalogue_code,price_qar FROM paid_plans WHERE org=%s",(user["org"],)).fetchone(), "role": user["role"], "organization": user["org"], "organizations": db.execute("SELECT id,name FROM organizations ORDER BY name").fetchall() if user["role"]=="super_admin" else [], "members": rows("SELECT id,email FROM members WHERE org=%s ORDER BY email"),
                 "presets": rows("SELECT id,name,points FROM presets WHERE org=%s ORDER BY name"),
                 "licenses": rows("SELECT * FROM licenses WHERE org=%s ORDER BY id DESC"),
                 "devices": rows("SELECT d.id,d.name,d.seen,d.revoked,l.name AS license FROM devices d JOIN licenses l ON l.id=d.license WHERE l.org=%s ORDER BY d.id"),
@@ -254,26 +258,93 @@ def board(user=Depends(signed_in)):
                 "audit": rows("SELECT a.action,a.shift,a.happened,m.email FROM audit a JOIN members m ON m.id=a.actor WHERE a.org=%s ORDER BY a.id DESC LIMIT 50")}
 
 
+@app.get("/api/v1/client/schedules")
+def client_schedules(user=Depends(signed_in)):
+    if user["role"] != "operator":
+        raise HTTPException(403, "Operator access required")
+    data = board(user)
+    return {key:data[key] for key in ("server_now","expires_at","shifts","routes")}
+
+
+@app.post("/api/v1/admin/schedules/assign", status_code=201)
 @app.post("/api/shifts/{shift_id}/update")
 @app.post("/api/shifts", status_code=201)
 def create_shift(s: Shift, user=Depends(manager), shift_id: int | None = None):
+    with connect() as db:
+        return save_shift(db,s,user,shift_id)
+
+
+def authorize_personal_shift(db,user,shift_id):
+    if user["role"] != "operator" or not db.execute("""SELECT l.id FROM licenses l
+        JOIN paid_plans p ON p.org=l.org WHERE l.org=%s AND l.member=%s AND NOT l.revoked
+        AND l.allow_self_schedule AND least(l.expires,p.expires)>=(now() AT TIME ZONE 'Asia/Qatar')::date
+        FOR SHARE OF l,p""",(user["org"],user["id"])).fetchone():
+        raise HTTPException(403,"Personal schedule permission required")
+    if shift_id is not None and not db.execute("""SELECT id FROM shifts
+        WHERE id=%s AND org=%s AND member=%s AND created_by=%s AND NOT locked FOR UPDATE""",
+        (shift_id,user["org"],user["id"],user["id"])).fetchone():
+        raise HTTPException(404,"Editable personal schedule not found")
+
+
+@app.post("/api/v1/client/schedules",status_code=201)
+@app.put("/api/v1/client/schedules/{shift_id}")
+def personal_schedule(s:Shift,user=Depends(signed_in),shift_id:int|None=None):
+    if s.member not in (None,user["id"]) or s.locked:
+        raise HTTPException(403,"Only personal unlocked schedules can be saved")
+    with connect() as db:
+        authorize_personal_shift(db,user,shift_id)
+        return save_shift(db,s.model_copy(update={"member":user["id"]}),user,shift_id)
+
+
+@app.delete("/api/v1/client/schedules/{shift_id}")
+def delete_personal_schedule(shift_id:int,user=Depends(signed_in)):
+    with connect() as db:
+        authorize_personal_shift(db,user,shift_id)
+        db.execute("DELETE FROM shifts WHERE id=%s",(shift_id,))
+        db.execute("INSERT INTO audit(org,actor,shift,action) VALUES(%s,%s,%s,'Deleted personal shift')",
+                   (user["org"],user["id"],shift_id))
+    return {"ok":True}
+
+
+class ShiftChanges(BaseModel):
+    model_config = {"extra":"forbid"}
+    name: str | None = None
+    days: list[int] | None = None
+    starts: time | None = None
+    ends: time | None = None
+    preset: int | None = None
+
+
+@app.patch("/api/v1/client/schedules/{shift_id}")
+def edit_personal_schedule(shift_id:int, changes:ShiftChanges, user=Depends(signed_in)):
+    with connect() as db:
+        authorize_personal_shift(db,user,shift_id)
+        current=db.execute("SELECT name,days,starts,ends,preset,member,locked FROM shifts WHERE id=%s",
+                           (shift_id,)).fetchone()
+        try:
+            shift=Shift.model_validate({**current,**changes.model_dump(exclude_unset=True)})
+        except ValueError:
+            raise HTTPException(422,"Check your schedule fields")
+        return save_shift(db,shift,user,shift_id)
+
+
+def save_shift(db,s,user,shift_id):
     if not s.name.strip() or s.starts == s.ends or any(d < 1 or d > 7 for d in s.days):
         raise HTTPException(422, "Check shift name, weekdays and times")
-    with connect() as db:
-        if s.member is not None and not db.execute("SELECT id FROM members WHERE org=%s AND id=%s", (user["org"], s.member)).fetchone():
-            raise HTTPException(422, "Unknown team member")
-        if s.preset is not None and not db.execute("SELECT id FROM presets WHERE org=%s AND id=%s",(user["org"],s.preset)).fetchone():
-            raise HTTPException(422,"Unknown preset")
-        values = (s.member,s.name.strip(),sorted(set(s.days)),s.starts,s.ends,s.locked,s.preset)
-        if shift_id is None:
-            row = db.execute("INSERT INTO shifts(member,name,days,starts,ends,locked,preset,org) VALUES(%s,%s,%s,%s,%s,%s,%s,%s) RETURNING id",values+(user["org"],)).fetchone()
-            action = "Created shift"
-        else:
-            row = db.execute("UPDATE shifts SET member=%s,name=%s,days=%s,starts=%s,ends=%s,locked=%s,preset=%s WHERE org=%s AND id=%s RETURNING id",values+(user["org"],shift_id)).fetchone()
-            if not row:
-                raise HTTPException(404,"Shift not found")
-            action = "Updated shift"
-        db.execute("INSERT INTO audit(org,actor,action,shift) VALUES(%s,%s,%s,%s)",(user["org"],user["id"],action,row["id"]))
+    if s.member is not None and not db.execute("SELECT id FROM members WHERE org=%s AND id=%s", (user["org"], s.member)).fetchone():
+        raise HTTPException(422, "Unknown team member")
+    if s.preset is not None and not db.execute("SELECT id FROM presets WHERE org=%s AND id=%s",(user["org"],s.preset)).fetchone():
+        raise HTTPException(422,"Unknown preset")
+    values = (s.member,s.name.strip(),sorted(set(s.days)),s.starts,s.ends,s.locked,s.preset)
+    if shift_id is None:
+        row = db.execute("INSERT INTO shifts(member,name,days,starts,ends,locked,preset,org,created_by) VALUES(%s,%s,%s,%s,%s,%s,%s,%s,%s) RETURNING id",values+(user["org"],user["id"])).fetchone()
+        action = "Created shift"
+    else:
+        row = db.execute("UPDATE shifts SET member=%s,name=%s,days=%s,starts=%s,ends=%s,locked=%s,preset=%s WHERE org=%s AND id=%s RETURNING id",values+(user["org"],shift_id)).fetchone()
+        if not row:
+            raise HTTPException(404,"Shift not found")
+        action = "Updated shift"
+    db.execute("INSERT INTO audit(org,actor,action,shift) VALUES(%s,%s,%s,%s)",(user["org"],user["id"],action,row["id"]))
     return row
 
 
@@ -291,5 +362,3 @@ if __name__ == "__main__":
     with connect() as db:
         team = db.execute("INSERT INTO organizations(name) VALUES(%s) ON CONFLICT(name) DO UPDATE SET name=excluded.name RETURNING id", (org,)).fetchone()
         db.execute("INSERT INTO members(org,email,password,role) VALUES(%s,%s,%s,%s)", (team["id"], email.strip().lower(), hasher.hash(password), role))
-
-

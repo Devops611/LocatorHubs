@@ -1,5 +1,7 @@
 from datetime import date, datetime, timedelta, timezone
 from hashlib import sha256
+from decimal import Decimal
+from typing import Literal
 import secrets
 import json
 from pathlib import Path
@@ -24,12 +26,27 @@ class License(BaseModel):
     member: int
     expires: date
     seats: int = Field(ge=1,le=1000)
+    max_device_resets: int | None = Field(default=None, ge=0, le=10000)
+    allow_self_schedule: bool = False
 
 
 class PaidPlan(BaseModel):
     seats: int = Field(ge=1,le=100000)
+    devices_per_member: int | None = Field(default=None,ge=1,le=1000)
+    expires: date | None = None
+    catalogue_code: str | None = Field(default=None,max_length=50)
+
+
+class CataloguePlan(BaseModel):
+    code: str = Field(pattern=r"^[A-Z0-9_]{1,50}$")
+    name: str = Field(min_length=1,max_length=100)
+    price_qar: Decimal = Field(ge=0,max_digits=12,decimal_places=2)
+    duration_days: int = Field(ge=1,le=3650)
     devices_per_member: int = Field(ge=1,le=1000)
-    expires: date
+
+
+class SecurityEvent(BaseModel):
+    event: Literal["CLOCK_ANOMALY","OUT_OF_BOUNDS_ATTEMPT","CLIENT_RESTART"]
 
 
 class PairingCode(BaseModel):
@@ -55,6 +72,34 @@ def install(app, connect, manager, signed_in, cache):
     def record(db,user,action):
         db.execute("INSERT INTO audit(org,actor,action) VALUES(%s,%s,%s)",(user["org"],user["id"],action))
 
+    @app.get("/api/v1/plans")
+    def catalogue(user=Depends(manager)):
+        with connect() as db:
+            return db.execute("SELECT * FROM subscription_plans ORDER BY code").fetchall()
+
+    @app.post("/api/v1/plans")
+    def save_catalogue(data: CataloguePlan,user=Depends(manager)):
+        if user["role"] != "super_admin":
+            raise HTTPException(403,"Platform administrator required")
+        with connect() as db:
+            db.execute("""INSERT INTO subscription_plans(code,name,price_qar,duration_days,devices_per_member)
+                VALUES(%s,%s,%s,%s,%s) ON CONFLICT(code) DO UPDATE SET name=excluded.name,
+                price_qar=excluded.price_qar,duration_days=excluded.duration_days,
+                devices_per_member=excluded.devices_per_member""",
+                (data.code,data.name,data.price_qar,data.duration_days,data.devices_per_member))
+            record(db,user,"Updated plan catalogue "+data.code)
+        return {"ok":True}
+
+    @app.post("/api/v1/client/security/event")
+    def security_event(data:SecurityEvent,user=Depends(signed_in)):
+        if user["role"] != "operator":
+            raise HTTPException(403,"Operator access required")
+        if not cache.set(f"security-event:{user['id']}:{data.event}",1,nx=True,ex=60):
+            raise HTTPException(429,"Event recently reported")
+        with connect() as db:
+            record(db,user,"Client reported "+data.event)
+        return {"ok":True}
+
     @app.post("/api/presets",status_code=201)
     def preset(data: Preset,user=Depends(manager)):
         if any(not (24.45 <= lat <= 26.20 and 50.70 <= lon <= 51.65) for lat,lon in data.points):
@@ -74,14 +119,27 @@ def install(app, connect, manager, signed_in, cache):
             raise HTTPException(403,"Platform administrator required")
         with connect() as db:
             db.execute("SELECT id FROM organizations WHERE id=%s FOR UPDATE",(user["org"],))
+            price = None
+            if data.catalogue_code:
+                item = db.execute("""SELECT *, (now() AT TIME ZONE 'Asia/Qatar')::date AS today
+                    FROM subscription_plans WHERE code=%s FOR SHARE""",(data.catalogue_code,)).fetchone()
+                if not item:
+                    raise HTTPException(422,"Unknown catalogue plan")
+                data.devices_per_member = item["devices_per_member"]
+                data.expires = item["today"] + timedelta(days=item["duration_days"]-1)
+                price = item["price_qar"]
+            elif data.devices_per_member is None or data.expires is None:
+                raise HTTPException(422,"Custom plans require a device allowance and expiry")
             usage=db.execute("""SELECT count(*) AS seats, coalesce(max(seats),0) AS devices
                 FROM licenses WHERE org=%s AND NOT revoked
                 AND expires >= (now() AT TIME ZONE 'Asia/Qatar')::date""",(user["org"],)).fetchone()
             if usage["seats"] > data.seats or usage["devices"] > data.devices_per_member:
                 raise HTTPException(409,"Release existing allocations before reducing capacity")
-            db.execute("""INSERT INTO paid_plans(org,seats,devices_per_member,expires) VALUES(%s,%s,%s,%s)
-                ON CONFLICT(org) DO UPDATE SET seats=excluded.seats,devices_per_member=excluded.devices_per_member,expires=excluded.expires""",
-                (user["org"],data.seats,data.devices_per_member,data.expires))
+            db.execute("""INSERT INTO paid_plans(org,seats,devices_per_member,expires,catalogue_code,price_qar)
+                VALUES(%s,%s,%s,%s,%s,%s) ON CONFLICT(org) DO UPDATE SET seats=excluded.seats,
+                devices_per_member=excluded.devices_per_member,expires=excluded.expires,
+                catalogue_code=excluded.catalogue_code,price_qar=excluded.price_qar""",
+                (user["org"],data.seats,data.devices_per_member,data.expires,data.catalogue_code,price))
             record(db,user,f"Set plan: {data.seats} seats through {data.expires}")
         return {"ok":True}
 
@@ -100,7 +158,7 @@ def install(app, connect, manager, signed_in, cache):
                 raise HTTPException(409,"Seat unavailable or member already assigned")
             if not db.execute("SELECT id FROM members WHERE org=%s AND id=%s",(user["org"],data.member)).fetchone():
                 raise HTTPException(422,"Unknown member")
-            db.execute("INSERT INTO licenses(org,name,member,expires,seats) VALUES(%s,%s,%s,%s,%s)",(user["org"],data.name,data.member,data.expires,data.seats))
+            db.execute("INSERT INTO licenses(org,name,member,expires,seats,allow_self_schedule,max_device_resets) VALUES(%s,%s,%s,%s,%s,%s,%s)",(user["org"],data.name,data.member,data.expires,data.seats,data.allow_self_schedule,data.max_device_resets))
             record(db,user,"Issued license " + data.name)
         return {"ok":True}
 
@@ -113,15 +171,22 @@ def install(app, connect, manager, signed_in, cache):
             record(db,user,"Revoked license " + row["name"])
         return {"ok":True}
 
+    def check_device_capacity(db,lid,license_row):
+        usage=db.execute("""SELECT count(*) AS total,count(*) FILTER(WHERE NOT revoked) AS active
+            FROM devices WHERE license=%s""",(lid,)).fetchone()
+        if usage["active"] >= license_row["seats"]:
+            raise HTTPException(409,"Device limit reached")
+        resets=license_row["max_device_resets"]
+        if resets is not None and usage["total"] >= license_row["seats"]+resets:
+            raise HTTPException(409,"Device replacement limit reached")
+
     @app.post("/api/licenses/{lid}/devices",status_code=201)
     def bind(lid:int,data:Device,user=Depends(manager)):
         with connect() as db:
-            row=db.execute("SELECT seats FROM licenses WHERE id=%s AND org=%s AND EXISTS (SELECT 1 FROM paid_plans p WHERE p.org=licenses.org AND p.expires >= (now() AT TIME ZONE 'Asia/Qatar')::date) AND NOT revoked AND expires >= (now() AT TIME ZONE 'Asia/Qatar')::date FOR UPDATE",(lid,user["org"])).fetchone()
+            row=db.execute("SELECT seats,max_device_resets FROM licenses WHERE id=%s AND org=%s AND EXISTS (SELECT 1 FROM paid_plans p WHERE p.org=licenses.org AND p.expires >= (now() AT TIME ZONE 'Asia/Qatar')::date) AND NOT revoked AND expires >= (now() AT TIME ZONE 'Asia/Qatar')::date FOR UPDATE",(lid,user["org"])).fetchone()
             if not row:
                 raise HTTPException(422,"License unavailable")
-            count=db.execute("SELECT count(*) AS n FROM devices WHERE license=%s AND NOT revoked",(lid,)).fetchone()["n"]
-            if count >= row["seats"]:
-                raise HTTPException(409,"Device limit reached")
+            check_device_capacity(db,lid,row)
             token=secrets.token_urlsafe(32)
             db.execute("INSERT INTO devices(license,name,secret_hash) VALUES(%s,%s,%s)",(lid,data.name,sha256(token.encode()).hexdigest()))
             record(db,user,"Registered device " + data.name)
@@ -163,7 +228,7 @@ def install(app, connect, manager, signed_in, cache):
             raise HTTPException(403,"Operator access required")
         digest=sha256(data.code.strip().encode()).hexdigest()
         with connect() as db:
-            row=db.execute("""SELECT l.id,l.seats FROM licenses l JOIN phone_pairings c ON c.license=l.id
+            row=db.execute("""SELECT l.id,l.seats,l.max_device_resets FROM licenses l JOIN phone_pairings c ON c.license=l.id
                 JOIN paid_plans p ON p.org=l.org WHERE c.code_hash=%s AND l.org=%s AND l.member=%s
                 AND NOT l.revoked AND least(p.expires,l.expires)>=(now() AT TIME ZONE 'Asia/Qatar')::date
                 FOR UPDATE OF l""",(digest,user["org"],user["id"])).fetchone()
@@ -172,9 +237,7 @@ def install(app, connect, manager, signed_in, cache):
             code=db.execute("DELETE FROM phone_pairings WHERE license=%s AND code_hash=%s AND expires>clock_timestamp() RETURNING name",(row["id"],digest)).fetchone()
             if not code:
                 raise HTTPException(403,"Invalid or expired pairing code")
-            count=db.execute("SELECT count(*) AS n FROM devices WHERE license=%s AND NOT revoked",(row["id"],)).fetchone()
-            if count["n"]>=row["seats"]:
-                raise HTTPException(409,"Device limit reached")
+            check_device_capacity(db,row["id"],row)
             token=secrets.token_urlsafe(32)
             db.execute("INSERT INTO devices(license,name,secret_hash) VALUES(%s,%s,%s)",(row["id"],code["name"],sha256(token.encode()).hexdigest()))
             record(db,user,"Connected phone "+code["name"])
@@ -260,19 +323,38 @@ def install(app, connect, manager, signed_in, cache):
         return readings
 
     @app.post("/api/device/heartbeat")
-    def heartbeat(authorization:str=Header(max_length=256)):
+    @app.post("/api/v1/client/heartbeat")
+    def heartbeat(req:Request,authorization:str=Header(max_length=256)):
         if not authorization.startswith("Bearer "):
             raise HTTPException(401,"Device credential required")
-        return touch(authorization[7:],None,None)
+        return touch(authorization[7:],None,None, include_schedule=req.url.path.startswith("/api/v1/"))
 
-    def touch(token,member,org):
+    def touch(token,member,org,include_schedule=False):
         key=sha256(token.encode()).hexdigest()
         with connect() as db:
             row=db.execute("""UPDATE devices d SET seen=now() FROM licenses l JOIN paid_plans p ON p.org=l.org
                 WHERE p.expires >= (now() AT TIME ZONE 'Asia/Qatar')::date AND d.license=l.id
                 AND NOT d.revoked AND NOT l.revoked AND l.expires >= (now() AT TIME ZONE 'Asia/Qatar')::date AND d.secret_hash=%s
-                AND (%s::bigint IS NULL OR (l.member=%s AND l.org=%s)) RETURNING d.seen""",
+                AND EXISTS(SELECT 1 FROM members m JOIN organizations o ON o.id=m.org
+                    WHERE m.id=l.member AND m.is_active AND o.status='ACTIVE')
+                AND (%s::bigint IS NULL OR (l.member=%s AND l.org=%s)) RETURNING d.seen,l.member,l.org""",
                 (key,member,member,org)).fetchone()
             if not row:
                 raise HTTPException(403,"Device access denied")
+            if include_schedule:
+                active=db.execute("""WITH clock AS (SELECT now() AT TIME ZONE 'Asia/Qatar' AS local_now)
+                    SELECT s.id,s.name,s.preset,r.points,
+                        coalesce(NOT s.locked AND p.until_time>now(),false) AS paused
+                    FROM shifts s CROSS JOIN clock CROSS JOIN (VALUES (0),(1)) AS offsets(days_back)
+                    LEFT JOIN presets r ON (r.org,r.id)=(s.org,s.preset)
+                    LEFT JOIN shift_pauses p ON p.shift=s.id AND p.member=%s
+                    WHERE s.org=%s AND (s.member IS NULL OR s.member=%s)
+                    AND extract(isodow FROM local_now::date-days_back)::int=ANY(s.days)
+                    AND local_now >= (local_now::date-days_back)+s.starts
+                    AND local_now < (local_now::date-days_back+(s.ends<s.starts)::int)+s.ends
+                    ORDER BY s.member NULLS LAST,s.id LIMIT 1""",
+                    (row["member"],row["org"],row["member"])).fetchone()
+                if active and active["preset"]:
+                    active["preset_version"]=sha256(json.dumps(active["points"]).encode()).hexdigest()
+                return {"ok":True,"server_now":row["seen"],"active_shift":active}
         return {"ok":True,"seen":row["seen"]}

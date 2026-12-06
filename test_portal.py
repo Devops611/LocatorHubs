@@ -94,6 +94,9 @@ class PortalIntegration(unittest.TestCase):
             self.assertEqual(len(set(tokens)),2)
             def heartbeat(token):
                 return self.request("POST","/api/device/heartbeat",bearer=token)[0]
+            versioned=self.request("POST","/api/v1/client/heartbeat",bearer=tokens[0])
+            self.assertEqual(versioned[0],200)
+            self.assertIn("active_shift",versioned[1])
             with ThreadPoolExecutor(max_workers=2) as clients:
                 self.assertEqual(list(clients.map(heartbeat,tokens)),[200,200])
                 devices=self.request("GET","/api/board",cookie=cookies[0])[1]["devices"]
@@ -111,6 +114,11 @@ class PortalIntegration(unittest.TestCase):
                 self.assertEqual(self.request("POST",revoke_device,cookie=cookies[0])[0],200)
                 self.assertEqual(self.request("POST",revoke_device,cookie=cookies[0])[0],200)
                 self.assertEqual(sorted(clients.map(heartbeat,tokens)),[200,403])
+                with connect() as db:
+                    db.execute("UPDATE licenses SET max_device_resets=0 WHERE id=%s",(lid,))
+                self.assertEqual(self.request("POST",base+"/devices",{"name":"Over quota"},cookies[0])[0],409)
+                with connect() as db:
+                    db.execute("UPDATE licenses SET max_device_resets=1 WHERE id=%s",(lid,))
                 status, replacement, _ = self.request("POST",base+"/devices",{"name":"Replacement"},cookies[0])
                 self.assertEqual(status,201)
                 self.assertEqual(heartbeat(replacement["token"]),200)
@@ -171,6 +179,39 @@ class PortalIntegration(unittest.TestCase):
                 {"received_at":old["captured_at"]},operator)[0],409)
             self.assertEqual(self.request("POST","/api/check-ins/withdraw",withdrawal,operator)[0],200)
             self.assertIsNone(self.request("GET","/api/board",cookie=operator)[1]["last_checkin"])
+            schedules="/api/v1/client/schedules"
+            self.assertEqual(self.request("GET",schedules,cookie=operator)[0],200)
+            personal=dict(name="Personal",days=[6],starts="20:00",ends="04:00")
+            self.assertEqual(self.request("POST",schedules,personal,operator)[0],403)
+            with connect() as db:
+                db.execute("UPDATE licenses SET revoked=false,allow_self_schedule=true WHERE id=%s",(lid,))
+            status, created, _=self.request("POST",schedules,personal,operator)
+            self.assertEqual(status,201)
+            path=f"{schedules}/{created['id']}"
+            self.assertEqual(self.request("PUT",path,dict(personal,name="Edited"),operator)[0],200)
+            self.assertEqual(self.request("PATCH",path,{"ends":"05:00"},operator)[0],200)
+            self.assertEqual(self.request("PATCH",path,{"locked":True},operator)[0],422)
+            with connect() as db:
+                db.execute("UPDATE shifts SET locked=true WHERE id=%s",(created["id"],))
+            self.assertEqual(self.request("DELETE",path,cookie=operator)[0],404)
+            with connect() as db:
+                db.execute("UPDATE shifts SET locked=false WHERE id=%s",(created["id"],))
+            self.assertEqual(self.request("DELETE",path,cookie=operator)[0],200)
+            event="/api/v1/client/security/event"
+            self.assertEqual(self.request("POST",event,{"event":"CLIENT_RESTART"},operator)[0],200)
+            self.assertEqual(self.request("POST",event,{"event":"CLIENT_RESTART"},operator)[0],429)
+            catalogue=dict(code="TEST_"+str(orgs[0]),name="Fleet",price_qar="99.95",duration_days=30,devices_per_member=2)
+            self.assertEqual(self.request("POST","/api/v1/plans",catalogue,other)[0],403)
+            with connect() as db:
+                db.execute("UPDATE members SET role='super_admin' WHERE id=%s",(ids[1],))
+            self.assertEqual(self.request("POST","/api/v1/plans",catalogue,other)[0],200)
+            self.assertEqual(self.request("POST","/api/plan",dict(plan,catalogue_code=catalogue["code"]),other)[0],200)
+            applied=self.request("GET","/api/board",cookie=other)[1]["paid_plan"]
+            self.assertEqual(str(applied["price_qar"]),"99.95")
+            with connect() as db:
+                db.execute("UPDATE organizations SET status='SUSPENDED' WHERE id=%s",(orgs[0],))
+            self.assertEqual(self.request("GET",schedules,cookie=operator)[0],401)
+            self.assertEqual(heartbeat(replacement["token"]),403)
         finally:
             with connect() as db:
                 for org in orgs:
@@ -178,6 +219,8 @@ class PortalIntegration(unittest.TestCase):
                     for table in ("audit","shifts","presets","licenses","members"):
                         db.execute("DELETE FROM " + table + " WHERE org=%s",(org,))
                     db.execute("DELETE FROM organizations WHERE id=%s",(org,))
+                if orgs:
+                    db.execute("DELETE FROM subscription_plans WHERE code=%s",("TEST_"+str(orgs[0]),))
 
 
 if __name__ == "__main__":
