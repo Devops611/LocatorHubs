@@ -28,7 +28,7 @@ export default function GpsCheckIn({api,run,refresh,busy,latest}){
       return;
     }
     setReading(true);
-    navigator.geolocation.getCurrentPosition(position=>{
+    function onPosition(position){
       setSample({
         latitude:position.coords.latitude,
         longitude:position.coords.longitude,
@@ -36,9 +36,19 @@ export default function GpsCheckIn({api,run,refresh,busy,latest}){
         captured_at:new Date(position.timestamp).toISOString()
       });
       setReading(false);
-    },error=>{
+    }
+    function onError(error){
       setMessage(locationErrors[error.code]||'Could not read your location. Try again.');
       setReading(false);
+    }
+    navigator.geolocation.getCurrentPosition(onPosition,error=>{
+      if(error.code===2||error.code===3){
+        navigator.geolocation.getCurrentPosition(onPosition,onError,{
+          enableHighAccuracy:false,timeout:20000,maximumAge:0
+        });
+        return;
+      }
+      onError(error);
     },{enableHighAccuracy:true,timeout:15000,maximumAge:0});
   }
   return <section aria-label="GPS check-in"><h2>GPS check-in</h2>
