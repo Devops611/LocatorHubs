@@ -148,3 +148,12 @@
 - [x] Versioned personal schedule create/read/replace/patch/delete, Manager assignment, bearer heartbeat-এ server time ও active shift, এবং allowlisted client security events যোগ হয়েছে। Personal schedule বদলাতে license permission লাগে এবং lock করা schedule মুছলে API প্রত্যাখ্যান করে।
 - [ ] বাস্তব Android-এর force-stop, battery saver ও reboot আলাদা করে পরীক্ষা। প্রতি ক্ষেত্রে শেষ sample, Manager marker অদৃশ্য হওয়ার সময়, পুনরায় pairing বহাল ও নতুন consent দরকার কি না লিখতে হবে। ADB-তে ফোন পাওয়া যায়নি।
 - [ ] Keystore enrollment, organization sub-zone policy এবং security event retention পরবর্তী কাজ। Offline playback-এর প্রয়োজন নিশ্চিত হলে P2 signed entitlement পরীক্ষা হবে।
+
+### Qatar map and search acceptance criteria (FR-1–FR-8)
+
+- [ ] FR-1/FR-2 — Verify Doha initial center, bounded panning and pin selection. Test Arabic and English queries for a landmark, municipality and zone/street/building address, including a no-match case. The local place directory provides partial coverage.
+- [ ] FR-3 — Route entry now checks the required rectangle before submission. The API also checks the Qatar polygon and route segments. Verify a coastal crossing in the deployed UI and record the rejected segment. Apply these limits to simulated routes only.
+- [ ] FR-4/FR-5 — Portal-only pin/joystick preview and road-following routes with selectable speeds. Measure input-to-render latency and verify the complete route geometry before playback.
+- FR-6/FR-7 — Cross-app signal masking, mock-flag suppression and selective delivery to external apps are outside the portal simulation scope.
+- [ ] FR-8 — Verify API readiness, build, last sync and shift status across roles on the deployed build. Keep device heartbeat, voluntary GPS sharing and simulated marker status separately identified.
+- Doha route editor now supports direction buttons, click/center pin selection against the bundled polygon and bilingual lookup of The Plaza Doha by name or zone/street/building. Local geometry and address checks passed. VPS coastal segment response remains pending (SSH authentication denied). Full national address coverage and device UI acceptance remain pending.

@@ -1,0 +1,29 @@
+export const doha = [25.2854, 51.531];
+const clamp = (value, low, high) => Math.min(high, Math.max(low, value));
+export function pan([lat, lon]) {
+  return [clamp(lat, 24.45, 26.20), clamp(lon, 50.70, 51.65)];
+}
+function insideRing([lat, lon], ring) {
+  let inside = false;
+  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+    const [x, y] = ring[i], [px, py] = ring[j];
+    if ((y > lat) !== (py > lat) && lon < (px-x)*(lat-y)/(py-y)+x) inside = !inside;
+  }
+  return inside;
+}
+export function selectable(point, polygons) {
+  if (!point.every((value, i) => value === pan(point)[i])) return false;
+  return polygons.some(([outer, ...holes]) => insideRing(point, outer) && !holes.some(r => insideRing(point, r)));
+}
+export const plazaAddress = 'Building 28, Street 230, Zone 27';
+export function matchesPlaza(query) {
+  const normalize = value => value.toLowerCase().normalize('NFKD').replace(/\p{M}/gu,'')
+    .replace(/[٠-٩]/g, d => String(d.charCodeAt(0)-1632)).match(/[\p{L}\p{N}]+/gu) || [];
+  const tokens = normalize(query);
+  if (!tokens.length) return false;
+  const normalized = tokens.join(' ').replace(/(?:ال)?منطقة/g,'zone').replace(/(?:ال)?شارع/g,'street').replace(/(?:ال)?مبنى/g,'building');
+  const address = {zone:'27', street:'230', building:'28'};
+  const remainder = normalized.replace(/\b(zone|street|building) (\d+)\b/g, (pair, key, n) => address[key] === n ? '' : ' mismatch ');
+  const names = normalize('The Plaza Doha ذا بلازا الدوحة فندق');
+  return remainder.trim().split(/\s+/).every(word => !word || names.includes(word));
+}
