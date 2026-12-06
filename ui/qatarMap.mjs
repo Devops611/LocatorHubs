@@ -12,18 +12,25 @@ function insideRing([lat, lon], ring) {
   return inside;
 }
 export function selectable(point, polygons) {
+  if (!Array.isArray(point) || point.length !== 2 || !point.every(Number.isFinite)) return false;
   if (!point.every((value, i) => value === pan(point)[i])) return false;
   return polygons.some(([outer, ...holes]) => insideRing(point, outer) && !holes.some(r => insideRing(point, r)));
 }
+export function searchText(value) {
+  return value.toLowerCase().normalize('NFKD')
+    .replace(/[\p{M}ـ]/gu, '')
+    .replace(/[٠-٩۰-۹]/g, digit => String(digit.charCodeAt(0) & 15))
+    .replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+}
+
 export const plazaAddress = 'Building 28, Street 230, Zone 27';
 export function matchesPlaza(query) {
-  const normalize = value => value.toLowerCase().normalize('NFKD').replace(/\p{M}/gu,'')
-    .replace(/[٠-٩]/g, d => String(d.charCodeAt(0)-1632)).match(/[\p{L}\p{N}]+/gu) || [];
-  const tokens = normalize(query);
+  const tokens = searchText(query).split(' ').filter(Boolean);
   if (!tokens.length) return false;
-  const normalized = tokens.join(' ').replace(/(?:ال)?منطقة/g,'zone').replace(/(?:ال)?شارع/g,'street').replace(/(?:ال)?مبنى/g,'building');
+  const normalized = tokens.filter(word => word !== 'رقم' && word !== 'number').join(' ').replace(/(?:ال)?منطقة/g,'zone').replace(/(?:ال)?شارع/g,'street').replace(/(?:ال)?مبنى/g,'building');
+  if (!normalized) return false;
   const address = {zone:'27', street:'230', building:'28'};
   const remainder = normalized.replace(/\b(zone|street|building) (\d+)\b/g, (pair, key, n) => address[key] === n ? '' : ' mismatch ');
-  const names = normalize('The Plaza Doha ذا بلازا الدوحة فندق');
+  const names = searchText('The Plaza Doha ذا بلازا الدوحة فندق').split(' ');
   return remainder.trim().split(/\s+/).every(word => !word || names.includes(word));
 }

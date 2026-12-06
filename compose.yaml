@@ -7,6 +7,7 @@ services:
       PGHOST: db
       PGDATABASE: portal
       PGUSER: portal
+      OSRM_URL: ${OSRM_URL:-https://router.project-osrm.org}
       APP_BUILD: ${APP_BUILD:-Unlabelled}
       PORTAL_DOMAIN: ${PORTAL_DOMAIN:?Set PORTAL_DOMAIN}
     healthcheck:

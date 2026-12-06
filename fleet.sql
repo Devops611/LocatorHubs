@@ -70,3 +70,12 @@ CREATE TABLE IF NOT EXISTS gps_checkins (
     FOREIGN KEY(org,member) REFERENCES members(org,id) ON DELETE CASCADE
 );
 ALTER TABLE licenses ADD COLUMN IF NOT EXISTS max_device_resets integer CHECK(max_device_resets>=0);
+CREATE TABLE IF NOT EXISTS shared_map_pins (
+    org bigint NOT NULL,
+    member bigint NOT NULL,
+    latitude double precision NOT NULL CHECK(latitude BETWEEN 24.45 AND 26.20),
+    longitude double precision NOT NULL CHECK(longitude BETWEEN 50.70 AND 51.65),
+    shared_at timestamptz NOT NULL DEFAULT now(),
+    PRIMARY KEY(org,member),
+    FOREIGN KEY(org,member) REFERENCES members(org,id) ON DELETE CASCADE
+);

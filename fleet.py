@@ -1,3 +1,4 @@
+from road_planner import plan_road
 from datetime import date, datetime, timedelta, timezone
 from hashlib import sha256
 from decimal import Decimal
@@ -19,6 +20,10 @@ from pydantic import AwareDatetime, BaseModel, Field
 class Preset(BaseModel):
     name: str = Field(min_length=1,max_length=120)
     points: list[tuple[float,float]] = Field(min_length=1,max_length=100)
+
+
+class RoadStops(BaseModel):
+    points: list[tuple[float,float]] = Field(min_length=2,max_length=12)
 
 
 class License(BaseModel):
@@ -99,6 +104,14 @@ def install(app, connect, manager, signed_in, cache):
         with connect() as db:
             record(db,user,"Client reported "+data.event)
         return {"ok":True}
+
+    @app.post("/api/road-preview")
+    def road_preview(data: RoadStops,user=Depends(signed_in)):
+        if user["role"] != "operator":
+            raise HTTPException(403,"Operator access required")
+        if not cache.set(f"road-preview:{user['id']}",1,nx=True,ex=2):
+            raise HTTPException(429,"Wait a moment before planning again")
+        return plan_road(data.points,boundary)
 
     @app.post("/api/presets",status_code=201)
     def preset(data: Preset,user=Depends(manager)):

@@ -157,3 +157,8 @@
 - FR-6/FR-7 — Cross-app signal masking, mock-flag suppression and selective delivery to external apps are outside the portal simulation scope.
 - [ ] FR-8 — Verify API readiness, build, last sync and shift status across roles on the deployed build. Keep device heartbeat, voluntary GPS sharing and simulated marker status separately identified.
 - Doha route editor now supports direction buttons, click/center pin selection against the bundled polygon and bilingual lookup of The Plaza Doha by name or zone/street/building. Local geometry and address checks passed. VPS coastal segment response remains pending (SSH authentication denied). Full national address coverage and device UI acceptance remain pending.
+
+### Operator road preview and shareable pins
+- [x] Operator can save a selected Qatar pin and copy its OpenStreetMap marker link. Link coordinate and manual playback distance checks passed locally.
+- [x] Start, ordered via stops and destination use OSRM driving geometry for the map and preview. Local Docker image built. Three Doha stops returned two legs and 84 geometry points; the built backend accepted that geometry. Duplicate and out-of-country stops returned validation errors. A fixture with valid endpoints and a boundary-crossing segment was rejected with 422.
+- [ ] Deploy the updated image and verify Android share sheet, recipient map, via ordering and simulation in the Operator WebView. Validate routing-provider capacity and availability before production rollout.

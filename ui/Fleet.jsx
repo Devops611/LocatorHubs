@@ -1,5 +1,5 @@
 import QatarPicker from './QatarPicker.jsx';
-import {matchesPlaza,plazaAddress} from './qatarMap.mjs';
+import {matchesPlaza,plazaAddress,searchText} from './qatarMap.mjs';
 import { parseQatarWaypoints } from './qatarWaypoints.mjs';
 import RoutePreview from './RoutePreview.jsx';
 import places from './places.json';
@@ -11,15 +11,18 @@ export default function Fleet({board,api,run,refresh,busy,page}){
   const [pairing,setPairing]=useState('');
   const [query,setQuery]=useState('');
   const [draft,setDraft]=useState('');
-  const term=query.trim().toLowerCase();
-  const matches=term?places.filter(([en,ar,,,local])=>[en,ar,local].some(name=>name.toLowerCase().includes(term))).slice(0,30):[];
+  const term=searchText(query);
+  const matches=term?places.filter(([en,ar,,,local])=>[en,ar,local].some(name=>searchText(name).includes(term))).slice(0,30):[];
+  function appendWaypoint(point) {
+    setDraft(old => [old.trimEnd(), point.map(n => n.toFixed(6)).join(', ')].filter(Boolean).join('\n'));
+  }
   function submit(e,task){
     e.preventDefault();const form=e.currentTarget, data=Object.fromEntries(new FormData(form));
     run(async()=>{await task(data);await refresh();form.reset()})
   }
   return <><div hidden={page!=="overview"}><h1>Overview</h1><section><h2>Team overview</h2><p>{board.members.length} members · {board.shifts.length} recurring shifts · {board.licenses.length} licenses · {board.devices.length} registered devices</p></section></div>
-  <div hidden={page!=="routes"}><h1>Places and routes</h1><section aria-label="Saved places and routes"><label>Find a place in English or Arabic<input type="search" value={query} onChange={e=>setQuery(e.target.value)}/></label>{matchesPlaza(query)&&<p><a href="https://www.hilton.com/en-gb/hotels/dohtpol-the-plaza-doha/" target="_blank" rel="noreferrer">The Plaza Doha · ذا بلازا الدوحة</a> · {plazaAddress}</p>}{query&&<ul>{matches.length?matches.map(([en,ar,lat,lon])=><li key={en+lat+lon}><a className="underline" href={`https://www.openstreetmap.org/?mlat=${lat}&mlon=${lon}#map=13/${lat}/${lon}`} target="_blank" rel="noreferrer">{en}{ar && " · "+ar}</a> · {lat}, {lon}</li>):matchesPlaza(query)?null:<li>No matching place in the local directory</li>}</ul>}{board.presets.map(p=><article key={p.id}><strong>{p.name}</strong> <button onClick={()=>setPreview(p.id)}>Preview {p.name}</button><p>{p.points.map(pt=>pt.join(', ')).join(' → ')}</p></article>)}
-  <QatarPicker onPick={p=>setDraft(old=>[old.trimEnd(),p.map(n=>n.toFixed(6)).join(", ")].filter(Boolean).join("\n"))}/><form className="grid gap-3" onSubmit={e=>submit(e,d=>{const points=parseQatarWaypoints(d.points);return api('presets',{name:d.name,points}).then(()=>setDraft(''))})}><small>Place names from GeoNames (CC BY 4.0). Boundary from OpenStreetMap contributors via geoBoundaries (ODbL).</small><label>Preset name<input name="name" required maxLength="120"/></label><label>Waypoints (latitude, longitude per line)<textarea value={draft} onChange={e=>setDraft(e.target.value)} name="points" className="border rounded p-2" placeholder="25.2854, 51.5310" required/></label><button disabled={busy}>Save preset</button></form></section>
+  <div hidden={page!=="routes"}><h1>Places and routes</h1><section aria-label="Saved places and routes"><label>Find a place in English or Arabic<input type="search" value={query} onChange={e=>setQuery(e.target.value)}/></label>{matchesPlaza(query)&&<p><a href="https://www.hilton.com/en-gb/hotels/dohtpol-the-plaza-doha/" target="_blank" rel="noreferrer">The Plaza Doha · ذا بلازا الدوحة</a> · {plazaAddress}</p>}{query&&<ul>{matches.length?matches.map(([en,ar,lat,lon])=><li key={en+lat+lon}><a className="underline" href={`https://www.openstreetmap.org/?mlat=${lat}&mlon=${lon}#map=13/${lat}/${lon}`} target="_blank" rel="noreferrer">{en}{ar && " · "+ar}</a> · {lat}, {lon} <button type="button" onClick={()=>appendWaypoint([lat,lon])}>Add waypoint</button></li>):matchesPlaza(query)?null:<li>No matching place in the local directory</li>}</ul>}{board.presets.map(p=><article key={p.id}><strong>{p.name}</strong> <button onClick={()=>setPreview(p.id)}>Preview {p.name}</button><p>{p.points.map(pt=>pt.join(', ')).join(' → ')}</p></article>)}
+  <QatarPicker draft={draft} onPick={appendWaypoint}/><form className="grid gap-3" onSubmit={e=>submit(e,d=>{const points=parseQatarWaypoints(d.points);return api('presets',{name:d.name,points}).then(()=>setDraft(''))})}><small>Place names from GeoNames (CC BY 4.0). Boundary from OpenStreetMap contributors via geoBoundaries (ODbL).</small><label>Preset name<input name="name" required maxLength="120"/></label><label>Waypoints (latitude, longitude per line)<textarea value={draft} onChange={e=>setDraft(e.target.value)} name="points" className="border rounded p-2" placeholder="25.2854, 51.5310" required/></label><button disabled={busy}>Save preset</button></form></section>
   {selected&&<RoutePreview key={selected.id} preset={selected}/>}</div>
   <div hidden={page!=="licenses"}><h1>Plans and licenses</h1><section><h2>Paid plan</h2><p>{board.paid_plan ? board.paid_plan.seats+" member seats · "+board.paid_plan.devices_per_member+" devices per member · expires "+board.paid_plan.expires : "No paid plan assigned"}</p>
   {board.role==="super_admin"&&<form className="grid gap-3" onSubmit={e=>submit(e,d=>api("plan",{seats:Number(d.seats),devices_per_member:Number(d.devices),expires:d.expires}))}><label>Purchased member seats<input name="seats" type="number" min="1" max="100000" required/></label><label>Devices per member<input name="devices" type="number" min="1" max="1000" required/></label><label>Plan expiry<input name="expires" type="date" required/></label><button disabled={busy}>Save paid plan</button></form>}</section>

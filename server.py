@@ -218,6 +218,25 @@ def withdraw_check_in(data: CheckInWithdrawal, user=Depends(signed_in)):
     return {"ok": True}
 
 
+class MapPin(BaseModel):
+    latitude: float = Field(ge=24.45, le=26.20)
+    longitude: float = Field(ge=50.70, le=51.65)
+
+
+@app.post("/api/map-pins")
+def share_map_pin(data: MapPin, user=Depends(signed_in)):
+    if user["role"] != "operator":
+        raise HTTPException(403, "Operator access required")
+    if not boundary.covers(Point(data.longitude, data.latitude)):
+        raise HTTPException(422, "Choose a point inside Qatar")
+    with connect() as db:
+        return db.execute("""INSERT INTO shared_map_pins(org,member,latitude,longitude)
+            VALUES(%s,%s,%s,%s) ON CONFLICT(org,member) DO UPDATE SET
+            latitude=excluded.latitude,longitude=excluded.longitude,shared_at=now()
+            RETURNING latitude,longitude,shared_at""",
+            (user["org"], user["id"], data.latitude, data.longitude)).fetchone()
+
+
 @app.get("/api/board")
 def board(user=Depends(signed_in)):
     with connect() as db:
@@ -244,10 +263,12 @@ def board(user=Depends(signed_in)):
                     AND (s.member=%s OR s.member IS NULL))""",(user["org"],user["id"])).fetchall()
             last_checkin = db.execute("""SELECT latitude,longitude,accuracy_m,captured_at,received_at
                 FROM gps_checkins WHERE org=%s AND member=%s""",(user["org"],user["id"])).fetchone()
-            return {"role":"operator","shifts":shifts,"routes":routes,"last_checkin":last_checkin,**entitlement,**profile}
+            pin = db.execute("SELECT latitude,longitude,shared_at FROM shared_map_pins WHERE org=%s AND member=%s", (user["org"],user["id"])).fetchone()
+            return {"role":"operator","shared_pin":pin,"shifts":shifts,"routes":routes,"last_checkin":last_checkin,**entitlement,**profile}
         def rows(sql):
             return db.execute(sql, (user["org"],)).fetchall()
         return {**profile, "catalogue": db.execute("SELECT * FROM subscription_plans ORDER BY code").fetchall(), "paid_plan": db.execute("SELECT seats,devices_per_member,expires,catalogue_code,price_qar FROM paid_plans WHERE org=%s",(user["org"],)).fetchone(), "role": user["role"], "organization": user["org"], "organizations": db.execute("SELECT id,name FROM organizations ORDER BY name").fetchall() if user["role"]=="super_admin" else [], "members": rows("SELECT id,email FROM members WHERE org=%s ORDER BY email"),
+                "map_pins": rows("SELECT p.member,m.email,p.latitude,p.longitude,p.shared_at FROM shared_map_pins p JOIN members m ON m.org=p.org AND m.id=p.member WHERE p.org=%s ORDER BY p.shared_at DESC"),
                 "presets": rows("SELECT id,name,points FROM presets WHERE org=%s ORDER BY name"),
                 "licenses": rows("SELECT * FROM licenses WHERE org=%s ORDER BY id DESC"),
                 "devices": rows("SELECT d.id,d.name,d.seen,d.revoked,l.name AS license FROM devices d JOIN licenses l ON l.id=d.license WHERE l.org=%s ORDER BY d.id"),
@@ -348,7 +369,7 @@ def save_shift(db,s,user,shift_id):
     return row
 
 
-from fleet import install
+from fleet import install, boundary, Point
 install(app, connect, manager, signed_in, cache)
 
 app.mount("/", StaticFiles(directory="public", html=True), name="ui")

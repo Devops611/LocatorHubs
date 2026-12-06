@@ -1,3 +1,4 @@
+import SharePin from './SharePin.jsx';
 import Diagnostics from './Diagnostics.jsx';
 import GpsCheckIn,{TeamCheckIns} from './GpsCheckIn.jsx';
 import MapView from './MapView.jsx';
@@ -40,7 +41,7 @@ function App(){
   }
   useEffect(()=>{refresh().catch(e=>setError(e.message))},[]);
   useEffect(()=>{
-    if(board?.role!=="operator"||busy)return;
+    if(busy || !(board?.role==="operator" || (board?.role==="manager" && page==="map")))return;
     let current=true, timer;
     async function poll(){
       try{const next=await api("board");if(current)setBoard(next)}
@@ -49,7 +50,7 @@ function App(){
     }
     timer=setTimeout(poll,5000);
     return ()=>{current=false;clearTimeout(timer)};
-  },[board?.role,busy]);
+  },[board?.role,busy,page]);
   async function run(action){
     setBusy(true);setError('');
     try{await action()}catch(e){setError(e.message);if(e.status===401)setBoard(null)}finally{setBusy(false)}
@@ -66,7 +67,7 @@ function App(){
   const alert=error&&<p role="alert" className="portal-alert">{error}</p>;
   if(!board)return <main className="login-layout"><div className="login-brand"><span className="brand-mark">A</span> AnyDoor Qatar</div><h1>Portal sign-in</h1>{alert}<form onSubmit={login} className="grid gap-4 max-w-md"><label>Email<input type="email" name="email" autoComplete="username" required/></label><label>Password<input type="password" name="password" autoComplete="current-password" required/></label><button disabled={busy}>Sign in</button></form></main>;
   return <PortalShell {...{board,busy,page,pages,selectOrganization,logout}}>{alert}
-    {board.role==="operator"?<div hidden={page!=="assignments"}><h1>My assignments</h1><GpsCheckIn {...{api,run,refresh,busy}} latest={board.last_checkin}/>{navigator.userAgent.includes("AnyDoorOperator/")&&<PhoneConnect {...{api,busy,run}}/>}<OperatorPlayback board={board} suspended={busy}/>{board.shifts.map(s=><article key={s.id}><h2>{s.name}</h2><p>{s.days.map(d=>weekdays[d-1]).join(", ")} · {s.starts}–{s.ends} (Qatar)</p>{s.paused_until&&<p>Pause ends {new Date(s.paused_until).toLocaleTimeString("en-GB",{timeZone:"Asia/Qatar"})} Qatar time</p>}<button disabled={busy||s.locked} onClick={()=>run(async()=>{await api("shifts/"+s.id+(s.paused_until?"/resume":"/pause"),{});await refresh()})}>{s.locked?"Locked by manager":s.paused_until?"Resume simulation":"Pause for 30 minutes"}</button></article>)}</div>:<>
+    {board.role==="operator"?<div hidden={page!=="assignments"}><h1>My assignments</h1><SharePin {...{api,run,refresh,busy}} latest={board.shared_pin}/><GpsCheckIn {...{api,run,refresh,busy}} latest={board.last_checkin}/>{navigator.userAgent.includes("AnyDoorOperator/")&&<PhoneConnect {...{api,busy,run}}/>}<OperatorPlayback board={board} suspended={busy}/>{board.shifts.map(s=><article key={s.id}><h2>{s.name}</h2><p>{s.days.map(d=>weekdays[d-1]).join(", ")} · {s.starts}–{s.ends} (Qatar)</p>{s.paused_until&&<p>Pause ends {new Date(s.paused_until).toLocaleTimeString("en-GB",{timeZone:"Asia/Qatar"})} Qatar time</p>}<button disabled={busy||s.locked} onClick={()=>run(async()=>{await api("shifts/"+s.id+(s.paused_until?"/resume":"/pause"),{});await refresh()})}>{s.locked?"Locked by manager":s.paused_until?"Resume simulation":"Pause for 30 minutes"}</button></article>)}</div>:<>
       <div hidden={page!=="schedule"}><p>Team operations · Asia/Qatar (UTC+3)</p><h1>Weekly schedule</h1>
   <section className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">{weekdays.map((day,i)=>{
     const entries=board.shifts.flatMap(s=>{
@@ -82,7 +83,7 @@ function App(){
     </>}
     {page==="diagnostics"&&<Diagnostics {...{board,api}}/>}
     {page==="check-ins"&&<TeamCheckIns checkIns={board.check_ins} refresh={()=>run(refresh)} busy={busy}/>}
-    {page==="map"&&<MapView key={board.organization||board.email} routes={board.role==="operator"?board.routes:board.presets} operator={board.role==="operator"} liveApi={board.role==="manager"?api:null}/>}
+    {page==="map"&&<MapView members={board.members||[]} shifts={board.shifts} readings={board.check_ins||[]} ownReading={board.last_checkin} ownPin={board.shared_pin} pins={board.map_pins||[]} key={board.organization||board.email} routes={board.role==="operator"?board.routes:board.presets} operator={board.role==="operator"} liveApi={board.role==="manager"?api:null}/>}
   </PortalShell>;
 }
 createRoot(document.getElementById('root')).render(<App/>);
